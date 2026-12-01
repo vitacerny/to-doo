@@ -2183,7 +2183,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
                   >
                     <Edit3 className="w-4 h-4" />
-                    Upravit hodinu
+                    {ev.category === 'tutoring' ? 'Upravit hodinu' : 'Upravit'}
                   </button>
                 </div>
               </div>
@@ -3373,7 +3373,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     disabled={saving}
                     className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer disabled:opacity-50"
                   >
-                    {saving ? 'Ukládám...' : editingEvent ? 'Uložit změny' : 'Naplánovat doučování'}
+                    {saving ? 'Ukládám...' : editingEvent ? 'Uložit změny' : category === 'tutoring' ? 'Naplánovat doučování' : 'Naplánovat'}
                   </button>
                 </div>
               </div>
