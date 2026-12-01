@@ -65,11 +65,13 @@ const COLOR_CLASSES: Record<string, { bg: string; text: string; border: string; 
   purple: { bg: 'bg-purple-600', text: 'text-purple-700', border: 'border-purple-200', dot: 'bg-purple-500', lightBg: 'bg-purple-50' },
   emerald: { bg: 'bg-emerald-600', text: 'text-emerald-700', border: 'border-emerald-200', dot: 'bg-emerald-500', lightBg: 'bg-emerald-50' },
   amber: { bg: 'bg-amber-600', text: 'text-amber-700', border: 'border-amber-200', dot: 'bg-amber-500', lightBg: 'bg-amber-50' },
-  rose: { bg: 'bg-rose-600', text: 'text-rose-700', border: 'border-rose-200', dot: 'bg-rose-500', lightBg: 'bg-rose-50' }
+  rose: { bg: 'bg-rose-600', text: 'text-rose-700', border: 'border-rose-200', dot: 'bg-rose-500', lightBg: 'bg-rose-50' },
+  slate: { bg: 'bg-slate-600', text: 'text-slate-700', border: 'border-slate-300', dot: 'bg-slate-500', lightBg: 'bg-slate-100' }
 };
 
 const CATEGORIES: { key: EventCategory; label: string }[] = [
   { key: 'tutoring', label: '🎓 Doučování' },
+  { key: 'unavailable', label: '🚫 Nemůžu (blokuje doučování)' },
   { key: 'event', label: 'Událost' },
   { key: 'task', label: 'Osobní úkol' },
   { key: 'meeting', label: 'Schůzka' },
@@ -409,6 +411,24 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     return conflicts;
   };
 
+  // Kolize s bloky "Nemůžu" – v takovém čase doučování být nesmí
+  const findUnavailableConflict = (d: string, sTime?: string, eTime?: string): CalendarEvent | undefined => {
+    const toMinutes = (timeStr: string) => {
+      const [h, m] = timeStr.split(':').map(Number);
+      return h * 60 + m;
+    };
+    return events.find(ev => {
+      if (ev.category !== 'unavailable' || ev.date !== d || ev.id === editingEvent?.id) return false;
+      // Blok bez času = nemůžu celý den
+      if (!ev.startTime || !sTime) return true;
+      const newStart = toMinutes(sTime);
+      const newEnd = eTime ? toMinutes(eTime) : newStart + 60;
+      const evStart = toMinutes(ev.startTime);
+      const evEnd = ev.endTime ? toMinutes(ev.endTime) : evStart + 60;
+      return Math.max(newStart, evStart) < Math.min(newEnd, evEnd);
+    });
+  };
+
   // Save Event(s)
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -419,10 +439,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       return;
     }
 
+    // Jednorázové doučování (nové i upravované) nesmí zasahovat do bloku "Nemůžu"
+    if (category === 'tutoring' && (editingEvent || !isRecurring)) {
+      const blocker = findUnavailableConflict(eventDate, startTime, endTime);
+      if (blocker) {
+        alert(`V tomto čase máte blok „Nemůžu“ (${blocker.title}${blocker.startTime ? `, ${blocker.startTime}–${blocker.endTime || ''}` : ', celý den'}). Doučování sem nelze naplánovat.`);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const finalSubject = subject === 'JINÉ' ? (customSubject.trim() || 'Jiné') : subject;
-      const finalColor = category === 'tutoring' ? mapColorNameToKey(studentColor) : color;
+      const finalColor = category === 'tutoring'
+        ? mapColorNameToKey(studentColor)
+        : category === 'unavailable' ? 'slate' : color;
 
       // EDITACE JEDNÉ EXISTUJÍCÍ UDÁLOSTI
       if (editingEvent) {
@@ -511,7 +542,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           return addDays(res, daysToAdd);
         }).sort((a, b) => a.getTime() - b.getTime());
 
-        const occurrences: { date: string; subject?: string; sTime?: string; eTime?: string }[] = [];
+        let occurrences: { date: string; subject?: string; sTime?: string; eTime?: string }[] = [];
         let patternIdx = 0;
         let weekOffset = 0;
         const maxWeeks = 40;
@@ -534,6 +565,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           }
           if (addWeeks(dayDates[0], weekOffset + 1) > untilDate) break;
           weekOffset++;
+        }
+
+        // Termíny doučování kolidující s bloky "Nemůžu" vynecháme
+        if (category === 'tutoring') {
+          const blocked = occurrences.filter(occ => findUnavailableConflict(occ.date, occ.sTime, occ.eTime));
+          if (blocked.length > 0) {
+            const proceed = window.confirm(
+              `${blocked.length} ${blocked.length === 1 ? 'termín koliduje' : 'termínů koliduje'} s blokem „Nemůžu“ a ${blocked.length === 1 ? 'bude vynechán' : 'budou vynechány'}:\n${blocked.slice(0, 3).map(o => `${o.date} ${o.sTime || ''}`).join('\n')}${blocked.length > 3 ? '\na další...' : ''}\n\nPokračovat?`
+            );
+            if (!proceed) {
+              setSaving(false);
+              return;
+            }
+            occurrences = occurrences.filter(occ => !blocked.includes(occ));
+          }
         }
 
         if (occurrences.length === 0) {
@@ -732,6 +778,13 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         e.tutoring?.studentColor?.trim().toLowerCase() === normStudent
       );
       if (studentHasLessonThisDay) continue;
+
+      // Celodenní blok "Nemůžu" (bez času) -> tento den nic nenabízet.
+      // Časové bloky "Nemůžu" se níže započítají jako obsazený čas.
+      const wholeDayUnavailable = events.some(e =>
+        e.date === dStr && e.category === 'unavailable' && !e.startTime
+      );
+      if (wholeDayUnavailable) continue;
 
       let dayEarliestStartMin: number;
       let hardEndMinute: number;
@@ -2484,13 +2537,24 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                 </label>
                 <select
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as EventCategory)}
+                  onChange={(e) => {
+                    const next = e.target.value as EventCategory;
+                    setCategory(next);
+                    if (next === 'unavailable' && (!title.trim() || title.startsWith('Doučování'))) {
+                      setTitle('Nemůžu');
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                 >
                   {CATEGORIES.map(cat => (
                     <option key={cat.key} value={cat.key}>{cat.label}</option>
                   ))}
                 </select>
+                {category === 'unavailable' && (
+                  <p className="mt-1.5 text-[11px] text-slate-500 font-medium">
+                    Čas, kdy sice nemáte jiný program, ale nemůžete (např. musíte být doma). V tomto čase nebude nabízeno ani povoleno doučování.
+                  </p>
+                )}
               </div>
 
               {/* TUTORING PARAMETERS */}

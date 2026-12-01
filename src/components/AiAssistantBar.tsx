@@ -125,6 +125,27 @@ export const AiAssistantBar: React.FC<AiAssistantBarProps> = ({ events, onEventC
 
       // === 2. HLÍDÁNÍ KOLIZÍ ===
       const targetDates = parsed.dates && parsed.dates.length > 0 ? parsed.dates : [parsed.date];
+      // Doučování nesmí zasahovat do bloku "Nemůžu"
+      const isTutoringRequest = parsed.category === 'tutoring' || (parsed.occurrences && parsed.occurrences.length > 0);
+      if (isTutoringRequest) {
+        const blockedDates = targetDates.filter(d => events.some(ev => {
+          if (ev.category !== 'unavailable' || ev.date !== d) return false;
+          if (!ev.startTime || !parsed.startTime) return true;
+          const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+          const s = toMin(parsed.startTime);
+          const e = parsed.endTime ? toMin(parsed.endTime) : s + 60;
+          const es = toMin(ev.startTime);
+          const ee = ev.endTime ? toMin(ev.endTime) : es + 60;
+          return Math.max(s, es) < Math.min(e, ee);
+        }));
+        if (blockedDates.length > 0) {
+          setCollisionWarning(
+            `Doučování nebylo uloženo: v termínu ${blockedDates.slice(0, 3).join(', ')}${blockedDates.length > 3 ? ' a dalších' : ''} máte blok „Nemůžu“.`
+          );
+          return;
+        }
+      }
+
       const conflicts = checkCollisions(targetDates, parsed.startTime, parsed.endTime);
       if (conflicts.length > 0) {
         setCollisionWarning(

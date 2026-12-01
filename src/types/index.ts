@@ -60,7 +60,8 @@ export interface ChristmasGift {
   createdAt: string;
 }
 
-export type EventCategory = 'event' | 'task' | 'meeting' | 'tutoring' | 'reminder' | 'personal';
+// 'unavailable' = blok "Nemůžu": čas, kdy nesmí být naplánováno doučování (např. musím být doma)
+export type EventCategory = 'event' | 'task' | 'meeting' | 'tutoring' | 'reminder' | 'personal' | 'unavailable';
 
 export type TutoringType = 'private' | 'company'; // soukromé / firma
 export type TutoringPlace = 'library' | 'office'; // knihovna / kancl
