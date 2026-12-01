@@ -40,96 +40,26 @@ import {
   fetchMultiDaySuplovani, 
   MultiDaySubstitutionResult,
   SchoolSubstitutionChange,
-  normalizeCzDate
+  normalizeCzDate,
+  getChangesForDate,
+  getEffectiveDayLessons,
+  getDisplayChanges,
+  describeChange,
+  EffectiveLesson
 } from '../services/suplovaniService';
+import {
+  PERIODS,
+  SCHOOL_TIMETABLE,
+  getISOWeekNumber,
+  getActiveLesson,
+  LessonPeriod,
+  TimetableLesson
+} from '../data/schoolTimetable';
 
-export interface LessonPeriod {
-  period: number;
-  startTime: string;
-  endTime: string;
-}
+// Zpětná kompatibilita pro ostatní importéry
+export { PERIODS, SCHOOL_TIMETABLE, getISOWeekNumber };
+export type { LessonPeriod, TimetableLesson };
 
-export const PERIODS: LessonPeriod[] = [
-  { period: 0, startTime: '07:15', endTime: '08:00' },
-  { period: 1, startTime: '08:10', endTime: '08:55' },
-  { period: 2, startTime: '09:05', endTime: '09:50' },
-  { period: 3, startTime: '10:10', endTime: '10:55' },
-  { period: 4, startTime: '11:05', endTime: '11:50' },
-  { period: 5, startTime: '12:00', endTime: '12:45' },
-  { period: 6, startTime: '12:55', endTime: '13:40' },
-  { period: 7, startTime: '13:45', endTime: '14:30' },
-  { period: 8, startTime: '14:35', endTime: '15:20' },
-  { period: 9, startTime: '15:25', endTime: '16:10' }
-];
-
-export interface TimetableLesson {
-  subject: string;
-  teacher: string;
-  room: string;
-  group?: string;
-  weekType?: 'even' | 'odd' | 'both'; // 'even' = S (sudý), 'odd' = L (lichý)
-  note?: string;
-}
-
-export type DayTimetable = Record<number, TimetableLesson[]>; // period -> lessons
-
-// Kompletní rozvrh dle Bakalářů uživatele
-export const SCHOOL_TIMETABLE: Record<number, DayTimetable> = {
-  // Pondělí (1)
-  1: {
-    1: [{ subject: 'SMA', teacher: 'Bici', room: 'U8A', group: '8.A SMAG' }],
-    2: [{ subject: 'SMA', teacher: 'Bici', room: 'U8A', group: '8.A SMAG' }],
-    3: [{ subject: 'CJ', teacher: 'Bouc', room: 'U8A', group: '8.A' }],
-    4: [{ subject: 'MA', teacher: 'Bici', room: 'U8A', group: '8.A' }],
-    6: [{ subject: 'TV', teacher: 'Kuci', room: 'TĚV', group: '8.A Chl' }],
-    7: [{ subject: 'MADT', teacher: 'Rojk', room: 'U4D', group: '8.A MDT2' }],
-    8: [{ subject: 'DE', teacher: 'Toma', room: 'U8A', group: '8.A' }],
-    9: [{ subject: 'ZSV', teacher: 'Pori', room: 'U8A', group: '8.A' }]
-  },
-  // Úterý (2)
-  2: {
-    1: [{ subject: 'MAC', teacher: 'Kade', room: 'U4C', group: '8.A MACE' }],
-    2: [{ subject: 'MAC', teacher: 'Kade', room: 'U4C', group: '8.A MACE' }],
-    3: [{ subject: 'AJ', teacher: 'Fejt', room: 'J1', group: '8.A HV' }],
-    4: [{ subject: 'FJ', teacher: 'Tomm', room: 'U8A', group: '8.A A/F' }],
-    5: [{ subject: 'CJ', teacher: 'Bouc', room: 'U8A', group: '8.A' }],
-    6: [
-      { subject: 'ZSV', teacher: 'Pori', room: 'U8A', group: '8.A', weekType: 'even' }, // S = sudý týden
-      { subject: 'DE', teacher: 'Toma', room: 'U8A', group: '8.A', weekType: 'odd' }    // L = lichý týden
-    ],
-    8: [{ subject: 'MA', teacher: 'Bici', room: 'U8A', group: '8.A' }]
-  },
-  // Středa (3)
-  3: {
-    1: [{ subject: 'AJ', teacher: 'Fejt', room: 'U8A', group: '8.A HV' }],
-    2: [{ subject: 'FJ', teacher: 'Tomm', room: 'U8A', group: '8.A A/F' }],
-    3: [
-      { subject: 'FY', teacher: 'Novk', room: 'U8A', group: '8.A', weekType: 'even' }, // S = sudý týden
-      { subject: 'CH', teacher: 'Kuce', room: 'PCH', group: '8.A', weekType: 'odd' }   // L = lichý týden
-    ],
-    4: [{ subject: 'TV', teacher: 'Kuci', room: 'TĚV', group: '8.A Chl' }],
-    5: [{ subject: 'SIN', teacher: 'Fere', room: 'UVT1', group: '8.A SINI' }],
-    6: [{ subject: 'SIN', teacher: 'Fere', room: 'UVT1', group: '8.A SINI' }]
-  },
-  // Čtvrtek (4)
-  4: {
-    3: [{ subject: 'CJ', teacher: 'Bouc', room: 'U8A', group: '8.A SCM1' }],
-    4: [{ subject: 'AJ', teacher: 'Fejt', room: 'U8A', group: '8.A HV' }],
-    5: [{ subject: 'CH', teacher: 'Kuce', room: 'PCH', group: '8.A' }],
-    6: [{ subject: 'MA', teacher: 'Bici', room: 'U8A', group: '8.A SCM1' }],
-    8: [{ subject: 'FY', teacher: 'Novk', room: 'U8A', group: '8.A' }],
-    9: [{ subject: 'BI', teacher: 'Pazn', room: 'U8A', group: '8.A' }]
-  },
-  // Pátek (5)
-  5: {
-    1: [{ subject: 'SBI', teacher: 'Kuce', room: 'PBI', group: '8.A SBIH' }],
-    2: [{ subject: 'SBI', teacher: 'Kuce', room: 'PBI', group: '8.A SBIH' }],
-    3: [{ subject: 'FJ', teacher: 'Tomm', room: 'U8A', group: '8.A A/F' }],
-    4: [{ subject: 'CJ', teacher: 'Bouc', room: 'U8A', group: '8.A' }],
-    5: [{ subject: 'MA', teacher: 'Bici', room: 'U8A', group: '8.A' }],
-    6: [{ subject: 'AJ', teacher: 'Fejt', room: 'U8A', group: '8.A HV' }]
-  }
-};
 
 const SUBJECT_STYLES: Record<string, { bg: string; text: string; border: string }> = {
   MA: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
@@ -149,14 +79,6 @@ const SUBJECT_STYLES: Record<string, { bg: string; text: string; border: string 
   TV: { bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-300' }
 };
 
-// Výpočet ISO čísla týdne (48 = sudý, 49 = lichý atd.)
-export const getISOWeekNumber = (date: Date): number => {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-};
 
 // Pomocná funkce pro zjištění konce vyučování v daný den (pro plánování doučování)
 export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: string } | null => {
@@ -208,6 +130,8 @@ export const SchoolTimetable: React.FC = () => {
     dateStr: string;
     isoDate: string; // YYYY-MM-DD
     substitution?: SchoolSubstitutionChange;
+    effectiveStatus?: EffectiveLesson['status'];
+    effectiveNote?: string;
   } | null>(null);
 
   // Školní události (písemky, zkoušení, DÚ)
@@ -435,9 +359,9 @@ export const SchoolTimetable: React.FC = () => {
         {substitutionData && substitutionData.days.length > 0 && (
           <div className="pt-2 border-t border-slate-100 space-y-2.5">
             {substitutionData.days.map((daySub) => {
-              const displayChanges = showAllClassChanges 
-                ? daySub.classChanges 
-                : daySub.userChanges;
+              const displayChanges = showAllClassChanges
+                ? daySub.classChanges
+                : getDisplayChanges(daySub.userChanges);
 
               if (displayChanges.length === 0) {
                 return (
@@ -457,7 +381,7 @@ export const SchoolTimetable: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {displayChanges.map((ch, idx) => {
-                      const isCancelled = ch.changeType.toLowerCase().includes('odpadá') || ch.changeType.toLowerCase().includes('zrušeno');
+                      const isCancelled = ch.kind === 'cancel';
                       return (
                         <div 
                           key={idx}
@@ -469,17 +393,14 @@ export const SchoolTimetable: React.FC = () => {
                         >
                           <span className={`w-2 h-2 rounded-full ${isCancelled ? 'bg-red-500' : 'bg-amber-500'}`} />
                           <span className="font-extrabold">{ch.period}. hod</span>
-                          <span className="px-1.5 py-0.5 rounded bg-white font-mono font-bold text-slate-800 shadow-2xs">
-                            {ch.subject} {ch.group ? `(${ch.group})` : ''}
+                          <span className="px-1.5 py-0.5 rounded bg-white font-bold text-slate-800 shadow-2xs">
+                            {describeChange(ch)}
                           </span>
-                          <span className="font-bold uppercase text-[10px] tracking-wide">
-                            {ch.changeType}
-                          </span>
-                          {ch.originalTeacher && (
-                            <span className="opacity-75">({ch.originalTeacher})</span>
+                          {ch.group && (
+                            <span className="opacity-75 font-mono text-[10px]">({ch.group})</span>
                           )}
-                          {ch.substitute && (
-                            <span className="font-bold text-indigo-700">➜ {ch.substitute}</span>
+                          {ch.originalTeacher && ch.kind !== 'merge' && (
+                            <span className="opacity-75">({ch.originalTeacher})</span>
                           )}
                         </div>
                       );
@@ -536,7 +457,9 @@ export const SchoolTimetable: React.FC = () => {
             {/* Dny v týdnu Po - Pá */}
             <tbody className="divide-y divide-slate-100 text-xs">
               {DAYS.map(day => {
-                const dayLessons = SCHOOL_TIMETABLE[day.id] || {};
+                const dayNorm = normalizeCzDate(format(day.date, 'd.M.yyyy'));
+                const dayChanges = getChangesForDate(dayNorm, substitutionData?.days || []);
+                const effective = getEffectiveDayLessons(day.date, dayChanges);
                 const isToday = isSameDay(day.date, new Date());
 
                 return (
@@ -551,19 +474,12 @@ export const SchoolTimetable: React.FC = () => {
 
                     {/* Hodiny 0 - 9 */}
                     {PERIODS.map(period => {
-                      const allLessons = dayLessons[period.period] || [];
-                      // Vybereme lekci platnou pro tento týden (podle sudý/lichý)
-                      const activeLesson = allLessons.find(l => {
-                        if (!l.weekType || l.weekType === 'both') return true;
-                        if (isEvenWeek && l.weekType === 'even') return true;
-                        if (!isEvenWeek && l.weekType === 'odd') return true;
-                        return false;
-                      });
+                      const eff: EffectiveLesson | undefined = effective[period.period];
 
-                      if (!activeLesson) {
+                      if (!eff) {
                         return (
-                          <td 
-                            key={period.period} 
+                          <td
+                            key={period.period}
                             className="p-1 border-r border-slate-100 last:border-r-0 text-center align-middle"
                           >
                             <div className="h-16 rounded-xl border border-dashed border-slate-200/50 flex items-center justify-center">
@@ -573,81 +489,39 @@ export const SchoolTimetable: React.FC = () => {
                         );
                       }
 
-                      // Zkontrolujeme, zda pro tuto lekci existuje záznam v suplování
-                      const formattedDayDate = normalizeCzDate(format(day.date, 'd.M.yyyy'));
-                      const matchingDaySub = substitutionData?.days.find(
-                        d => normalizeCzDate(d.date) === formattedDayDate
-                      );
+                      const activeLesson = eff.lesson;
+                      const matchedChange = eff.change;
+                      const status = eff.status;
+                      const dayIso = format(day.date, 'yyyy-MM-dd');
 
-                      // Hledáme suplování pro danou hodinu a předmět, které se týká studenta
-                      const matchedChange = matchingDaySub?.userChanges.find(ch => {
-                        if (ch.period !== period.period) return false;
-                        if (ch.subject.toUpperCase() !== activeLesson.subject.toUpperCase()) return false;
-                        return true;
-                      });
-
-                      const isCancelled = matchedChange && (
-                        matchedChange.changeType.toLowerCase().includes('odpadá') || 
-                        matchedChange.changeType.toLowerCase().includes('zrušeno')
-                      );
-
-                      const isSubstituted = matchedChange && !isCancelled && (
-                        matchedChange.changeType.toLowerCase().includes('supl') || 
-                        matchedChange.substitute
-                      );
-
-                      const isRoomChanged = matchedChange && !isCancelled && matchedChange.room && matchedChange.room !== activeLesson.room;
-
-                      const defaultStyle = SUBJECT_STYLES[activeLesson.subject] || {
-                        bg: 'bg-indigo-50',
-                        text: 'text-indigo-800',
-                        border: 'border-indigo-200'
+                      const openModal = () => {
+                        setShowAddEventForm(false);
+                        setNewEventTitle('');
+                        setNewEventType('exam');
+                        setNewStudyIntensity('commute_school');
+                        setNewEventNote('');
+                        setActiveLessonModal({
+                          lesson: activeLesson,
+                          period,
+                          dayName: day.name,
+                          date: day.date,
+                          dateStr: format(day.date, 'd. M. yyyy'),
+                          isoDate: dayIso,
+                          substitution: matchedChange,
+                          effectiveStatus: status,
+                          effectiveNote: eff.note
+                        });
                       };
 
-                      // Vzhled buňky při odpadnutí či změně
-                      const cellStyle = isCancelled
-                        ? { bg: 'bg-red-50/90', text: 'text-red-900', border: 'border-red-300' }
-                        : isSubstituted
-                        ? { bg: 'bg-amber-50/90', text: 'text-amber-900', border: 'border-amber-300' }
-                        : defaultStyle;
-
-                      // Hledáme školní události (písemky, zkoušení, úkoly) pro tuto hodinu a datum
-                      const dayIso = format(day.date, 'yyyy-MM-dd');
-                      const lessonEvents = schoolEvents.filter(ev => 
-                        ev.date === dayIso && 
-                        ev.period === period.period && 
-                        ev.subject.toUpperCase() === activeLesson.subject.toUpperCase()
-                      );
-
-                      const hasExam = lessonEvents.some(ev => ev.type === 'exam');
-                      const hasOralExam = lessonEvents.some(ev => ev.type === 'oral_exam');
-                      const hasHomework = lessonEvents.some(ev => ev.type === 'homework' && !ev.isDone);
-
-                      // Pokud hodina odpadá, nezobrazujeme její detaily (předmět, učitele, učebnu),
-                      // pouze vizuální indikaci, že v tomto místě odpadla hodina.
-                      if (isCancelled) {
+                      // Hodina odpadla – zobrazíme pouze vizuální indikaci
+                      if (status === 'cancelled') {
                         return (
-                          <td 
-                            key={period.period} 
+                          <td
+                            key={period.period}
                             className="p-1 border-r border-slate-100 last:border-r-0 align-middle"
                           >
                             <div
-                              onClick={() => {
-                                setShowAddEventForm(false);
-                                setNewEventTitle('');
-                                setNewEventType('exam');
-                                setNewStudyIntensity('commute_school');
-                                setNewEventNote('');
-                                setActiveLessonModal({
-                                  lesson: activeLesson,
-                                  period,
-                                  dayName: day.name,
-                                  date: day.date,
-                                  dateStr: format(day.date, 'd. M. yyyy'),
-                                  isoDate: dayIso,
-                                  substitution: matchedChange
-                                });
-                              }}
+                              onClick={openModal}
                               className="relative h-16 p-1 rounded-xl border border-dashed border-red-200 bg-red-50/50 hover:bg-red-50/80 transition cursor-pointer flex flex-col items-center justify-center text-center group"
                               title="V tomto místě odpadla hodina (kliknutím zobrazíte detail suplování)"
                             >
@@ -660,47 +534,95 @@ export const SchoolTimetable: React.FC = () => {
                         );
                       }
 
+                      // Hodina byla přesunuta jinam a nic za ni nepřišlo
+                      if (status === 'moved-out') {
+                        return (
+                          <td
+                            key={period.period}
+                            className="p-1 border-r border-slate-100 last:border-r-0 align-middle"
+                          >
+                            <div
+                              onClick={openModal}
+                              className="relative h-16 p-1 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 hover:bg-slate-100/80 transition cursor-pointer flex flex-col items-center justify-center text-center"
+                              title={`${activeLesson.subject}: ${eff.note || 'přesunuto'}`}
+                            >
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tight">
+                                Přesunuto
+                              </span>
+                              {eff.note && (
+                                <span className="text-[8px] font-semibold text-slate-400 leading-tight">
+                                  {eff.note.replace(/^přesunuto /, '').replace(/^výměna /, '')}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      }
+
+                      const isMoveIn = status === 'moved-in' || status === 'swapped-in';
+                      const isChanged = status === 'changed';
+                      const isSubstituted = isChanged && !!matchedChange && (
+                        matchedChange.kind === 'substitute' || !!matchedChange.substitute
+                      );
+                      const isRoomChanged = !!matchedChange && !!matchedChange.room && matchedChange.room !== (getActiveLesson(day.date, period.period)?.room || '') && (isChanged || isMoveIn);
+
+                      const badgeLabel = status === 'moved-in'
+                        ? 'Přesun'
+                        : status === 'swapped-in'
+                        ? 'Výměna'
+                        : isChanged
+                        ? (matchedChange?.kind === 'merge' ? 'Spojeno' : matchedChange?.kind === 'substitute' ? 'Supl' : 'Změna')
+                        : '';
+
+                      const defaultStyle = SUBJECT_STYLES[activeLesson.subject] || {
+                        bg: 'bg-indigo-50',
+                        text: 'text-indigo-800',
+                        border: 'border-indigo-200'
+                      };
+
+                      const cellStyle = isChanged
+                        ? { bg: 'bg-amber-50/90', text: 'text-amber-900', border: 'border-amber-300' }
+                        : defaultStyle;
+
+                      // Hledáme školní události (písemky, zkoušení, úkoly) pro tuto hodinu a datum
+                      const lessonEvents = schoolEvents.filter(ev =>
+                        ev.date === dayIso &&
+                        ev.period === period.period &&
+                        ev.subject.toUpperCase() === activeLesson.subject.toUpperCase()
+                      );
+
+                      const hasExam = lessonEvents.some(ev => ev.type === 'exam');
+                      const hasOralExam = lessonEvents.some(ev => ev.type === 'oral_exam');
+                      const hasHomework = lessonEvents.some(ev => ev.type === 'homework' && !ev.isDone);
+
+                      const tooltip = `${activeLesson.subject} (${activeLesson.teacher}, učebna ${activeLesson.room})${eff.note ? ` – ${eff.note}` : ''}`;
+
                       return (
-                        <td 
-                          key={period.period} 
+                        <td
+                          key={period.period}
                           className="p-1 border-r border-slate-100 last:border-r-0 align-middle"
                         >
                           <div
-                            onClick={() => {
-                              setShowAddEventForm(false);
-                              setNewEventTitle('');
-                              setNewEventType('exam');
-                              setNewStudyIntensity('commute_school');
-                              setNewEventNote('');
-                              setActiveLessonModal({
-                                lesson: activeLesson,
-                                period,
-                                dayName: day.name,
-                                date: day.date,
-                                dateStr: format(day.date, 'd. M. yyyy'),
-                                isoDate: dayIso,
-                                substitution: matchedChange
-                              });
-                            }}
+                            onClick={openModal}
                             className={`relative h-16 p-1.5 rounded-xl border transition cursor-pointer hover:shadow-xs hover:scale-[1.02] flex flex-col justify-between ${cellStyle.bg} ${cellStyle.border} ${cellStyle.text}`}
-                            title={`${activeLesson.subject} (${activeLesson.teacher}, učebna ${activeLesson.room})`}
+                            title={tooltip}
                           >
-                            {/* Odznáček změny / odpadnutí */}
-                            {isCancelled && (
-                              <div className="absolute -top-1.5 -right-1 px-1.5 py-0.2 rounded-full bg-red-600 text-white font-extrabold text-[8px] uppercase tracking-wider shadow-xs">
-                                Odpadá
+                            {/* Odznáček změny */}
+                            {isMoveIn && (
+                              <div className="absolute -top-1.5 -right-1 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white font-extrabold text-[8px] uppercase tracking-wider shadow-xs">
+                                {badgeLabel}
                               </div>
                             )}
 
-                            {isSubstituted && (
+                            {isChanged && (
                               <div className="absolute -top-1.5 -right-1 px-1.5 py-0.2 rounded-full bg-amber-600 text-white font-extrabold text-[8px] uppercase tracking-wider shadow-xs">
-                                Supl
+                                {badgeLabel}
                               </div>
                             )}
 
                             {/* Indikátory písemek / zkoušení / úkolů v rohu */}
-                            {!isCancelled && lessonEvents.length > 0 && (
-                              <div className="absolute -top-1.5 -right-1 flex items-center gap-0.5">
+                            {lessonEvents.length > 0 && (
+                              <div className="absolute -top-1.5 -left-1 flex items-center gap-0.5">
                                 {hasExam && (
                                   <span className="w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center text-[9px] font-black shadow-xs" title="Písemka!">
                                     P
@@ -723,26 +645,24 @@ export const SchoolTimetable: React.FC = () => {
                             <div className="flex items-center justify-between text-[9px] font-bold opacity-75">
                               <span className="truncate max-w-[36px]">{activeLesson.group || ''}</span>
                               <span className={`font-mono ${isRoomChanged ? 'text-amber-700 underline font-extrabold' : ''}`}>
-                                {isRoomChanged ? matchedChange?.room : activeLesson.room}
+                                {activeLesson.room}
                               </span>
                             </div>
 
                             {/* Střed: Zkratka předmětu */}
-                            <div className={`text-center font-extrabold text-sm tracking-tight ${isCancelled ? 'line-through opacity-70' : ''}`}>
+                            <div className="text-center font-extrabold text-sm tracking-tight">
                               {activeLesson.subject}
                             </div>
 
                             {/* Dolní řádek: Vyučující a případný badge S/L */}
                             <div className="flex items-center justify-between text-[9px] font-semibold opacity-80">
                               <span className={isSubstituted ? 'font-extrabold text-amber-800' : ''}>
-                                {isSubstituted && matchedChange?.substitute 
-                                  ? matchedChange.substitute 
-                                  : isCancelled ? '(odpadá)' : activeLesson.teacher}
+                                {activeLesson.teacher}
                               </span>
                               {activeLesson.weekType && (
                                 <span className={`px-1 rounded text-[8px] font-bold uppercase ${
-                                  activeLesson.weekType === 'even' 
-                                    ? 'bg-blue-600 text-white' 
+                                  activeLesson.weekType === 'even'
+                                    ? 'bg-blue-600 text-white'
                                     : 'bg-amber-600 text-white'
                                 }`}>
                                   {activeLesson.weekType === 'even' ? 'S' : 'L'}
@@ -763,17 +683,19 @@ export const SchoolTimetable: React.FC = () => {
 
       {/* DETAIL MODAL HODINY */}
       {activeLessonModal && (() => {
-        const { lesson, period, dayName, dateStr, isoDate, substitution } = activeLessonModal;
+        const { lesson, period, dayName, dateStr, isoDate, substitution, effectiveStatus, effectiveNote } = activeLessonModal;
         const style = SUBJECT_STYLES[lesson.subject] || {
           bg: 'bg-indigo-50',
           text: 'text-indigo-800',
           border: 'border-indigo-200'
         };
 
-        const isCancelled = substitution && (
-          substitution.changeType.toLowerCase().includes('odpadá') || 
-          substitution.changeType.toLowerCase().includes('zrušeno')
-        );
+        const isCancelled = effectiveStatus === 'cancelled';
+        const isMovedOut = effectiveStatus === 'moved-out';
+        const isMovedIn = effectiveStatus === 'moved-in' || effectiveStatus === 'swapped-in';
+        const modalNote = effectiveNote
+          ? effectiveNote.charAt(0).toUpperCase() + effectiveNote.slice(1)
+          : '';
 
         // Události pro tuto konkrétní hodinu
         const currentLessonEvents = schoolEvents.filter(ev => 
@@ -828,8 +750,12 @@ export const SchoolTimetable: React.FC = () => {
               {/* Informace o suplování v modalu */}
               {substitution && (
                 <div className={`p-4 border-b text-xs shrink-0 ${
-                  isCancelled 
-                    ? 'bg-red-100/60 border-red-200 text-red-950' 
+                  isCancelled
+                    ? 'bg-red-100/60 border-red-200 text-red-950'
+                    : isMovedOut
+                    ? 'bg-slate-100 border-slate-200 text-slate-800'
+                    : isMovedIn
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
                     : 'bg-amber-100/60 border-amber-200 text-amber-950'
                 }`}>
                   <div className="flex items-center gap-2 font-bold mb-1">
@@ -839,6 +765,30 @@ export const SchoolTimetable: React.FC = () => {
                   {isCancelled ? (
                     <p className="text-[11px] font-medium leading-relaxed">
                       Tato vyučovací hodina podle suplování na GHB <strong>odpadá</strong> (vyučující {substitution.originalTeacher || lesson.teacher}).
+                    </p>
+                  ) : isMovedOut ? (
+                    <p className="text-[11px] font-medium leading-relaxed">
+                      Hodina <strong>{lesson.subject}</strong> byla {effectiveNote?.startsWith('výměna') ? 'vyměněna' : 'přesunuta'} {effectiveNote?.replace(/^(přesunuto|výměna) /, '')}. V tomto termínu se neučí.
+                    </p>
+                  ) : isMovedIn ? (
+                    <p className="text-[11px] font-medium leading-relaxed">
+                      {effectiveStatus === 'swapped-in'
+                        ? <>Hodina vyměněna: <strong>{modalNote}</strong>. </>
+                        : <>Hodina přesunuta <strong>{effectiveNote}</strong>. </>}
+                      {substitution.substitute && (
+                        <span>Vyučuje: <strong>{substitution.substitute}</strong>. </span>
+                      )}
+                      {substitution.room && (
+                        <span>Učebna: <strong>{substitution.room}</strong>. </span>
+                      )}
+                    </p>
+                  ) : substitution.kind === 'merge' ? (
+                    <p className="text-[11px] font-medium leading-relaxed">
+                      Hodina je spojena s jinou skupinou{substitution.substitute ? <> – vyučuje <strong>{substitution.substitute}</strong></> : null}
+                      {substitution.originalTeacher ? <> (původně {substitution.originalTeacher})</> : null}.{' '}
+                      {substitution.room && (
+                        <span>Učebna: <strong>{substitution.room}</strong>. </span>
+                      )}
                     </p>
                   ) : (
                     <p className="text-[11px] font-medium leading-relaxed">
@@ -1103,8 +1053,8 @@ export const SchoolTimetable: React.FC = () => {
                       Vyučující:
                     </span>
                     <span className="font-extrabold text-slate-800 text-sm">
-                      {substitution?.substitute ? (
-                        <span>{substitution.substitute} <span className="text-xs font-normal text-slate-400 line-through">({lesson.teacher})</span></span>
+                      {substitution?.originalTeacher && substitution.originalTeacher !== lesson.teacher && !isMovedIn ? (
+                        <span>{lesson.teacher} <span className="text-xs font-normal text-slate-400 line-through">({substitution.originalTeacher})</span></span>
                       ) : (
                         lesson.teacher
                       )}
@@ -1117,7 +1067,7 @@ export const SchoolTimetable: React.FC = () => {
                       Učebna:
                     </span>
                     <span className="font-extrabold text-indigo-700 text-sm font-mono">
-                      {substitution?.room || lesson.room}
+                      {lesson.room}
                     </span>
                   </div>
 

@@ -1,3 +1,13 @@
+import {
+  getActiveLesson,
+  SCHOOL_TIMETABLE,
+  TimetableLesson,
+  USER_GROUP_TOKENS,
+  USER_SUBJECTS
+} from '../data/schoolTimetable';
+
+export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'other';
+
 export interface SchoolSubstitutionChange {
   period: number;
   periodTime: string;
@@ -7,6 +17,11 @@ export interface SchoolSubstitutionChange {
   changeType: string; // e.g. "odpadá", "supluje", "přesun", "změna učebny"
   substitute: string; // suplující učitel / poznámka
   originalTeacher: string; // původní učitel
+  kind: ChangeKind; // klasifikace změny
+  direction?: 'in' | 'out'; // '<<' = hodina přichází sem, '>>' = hodina odchází odsud
+  linkedDate?: string; // u přesunu/výměny: datum protější hodiny (D.M.YYYY)
+  linkedPeriod?: number; // u přesunu/výměny: protější hodina
+  date?: string; // datum, kterého se změna týká (D.M.YYYY)
 }
 
 export interface DailySubstitutionResult {
@@ -24,110 +39,71 @@ export interface MultiDaySubstitutionResult {
   source: 'live' | 'mock' | 'cached';
 }
 
-// Skupiny studenta pro 8.A:
-// - AJ: skupina HV (vyučující Fejt) -> skupinu VV (Hart) uživatel NEMÁ!
-// - SMA: 8.A SMAG (Bici)
-// - MAC: 8.A MACE (Kade)
-// - FJ: 8.A A/F (Tomm)
-// - TV: 8.A Chl (Kuci) -> dívčí TV (Dív) uživatel nemá
-// - MADT: 8.A MDT2 (Rojk)
-// - SIN: 8.A SINI (Fere)
-// - CJ: 8.A SCM1 (Bouc)
-// - SBI: 8.A SBIH (Kuce)
-// - Celá třída (skupina prázdná nebo celá 8.A): MA, CJ, DE, ZSV, FY, CH, BI
-export const USER_ATTENDED_GROUPS: Record<string, { groupPattern?: RegExp; teacherPattern?: RegExp }> = {
-  AJ: {
-    groupPattern: /HV/i,
-    teacherPattern: /Fejt/i
-  },
-  SMA: {
-    groupPattern: /SMAG/i,
-    teacherPattern: /Bici/i
-  },
-  MAC: {
-    groupPattern: /MACE/i,
-    teacherPattern: /Kade/i
-  },
-  FJ: {
-    groupPattern: /A\/F|FJ/i,
-    teacherPattern: /Tomm/i
-  },
-  TV: {
-    groupPattern: /Chl/i,
-    teacherPattern: /Kuci/i
-  },
-  MADT: {
-    groupPattern: /MDT2|MADT/i,
-    teacherPattern: /Rojk/i
-  },
-  SIN: {
-    groupPattern: /SINI|SIN/i,
-    teacherPattern: /Fere/i
-  },
-  CJ: {
-    // Čtvrtek 3. hodina má skupinu SCM1
-    teacherPattern: /Bouc/i
-  },
-  SBI: {
-    groupPattern: /SBIH|SBI/i,
-    teacherPattern: /Kuce/i
-  }
-};
+export type EffectiveLessonStatus = 'normal' | 'cancelled' | 'moved-out' | 'moved-in' | 'swapped-in' | 'changed';
 
-// Skupiny, které uživatel výslovně NEMÁ:
-export const EXCLUDED_GROUPS = [
-  'VV', // Druhá skupina na AJ (Hart)
-  'Dív', // Dívčí TV
-  'Dívky',
-  'MDT1',
-  'SCM2'
-];
+export interface EffectiveLesson {
+  lesson: TimetableLesson;
+  status: EffectiveLessonStatus;
+  change?: SchoolSubstitutionChange;
+  note?: string;
+}
 
 /**
- * Zkontroluje, zda daná změna platí pro studenta
+ * Určí typ změny podle textu v tabulce Bakalářů
+ */
+function classifyChange(changeType: string): ChangeKind {
+  const t = (changeType || '').toLowerCase();
+  if (t.includes('odpad') || t.includes('zrušeno')) return 'cancel';
+  if (t.includes('přesun')) return 'move';
+  if (t.includes('výměn')) return 'swap';
+  if (t.includes('spoj')) return 'merge';
+  if (t.includes('supl')) return 'substitute';
+  if (t.includes('změn')) return 'change';
+  return 'other';
+}
+
+/**
+ * Zkontroluje, zda daná změna platí pro studenta (podle jeho rozvrhu):
+ * - je-li uvedena skupina, musí některý její token odpovídat skupině studenta,
+ * - jinak musí být předmět v jeho rozvrhu.
  */
 export function isChangeForUser(change: SchoolSubstitutionChange): boolean {
-  const normGroup = (change.group || '').trim();
-  const normSubject = (change.subject || '').trim().toUpperCase();
-  const normOrigTeacher = (change.originalTeacher || '').trim();
+  const tokens = (change.group || '')
+    .split(/[\s,]+/)
+    .map(t => t.trim())
+    .filter(t => t && t.toLowerCase() !== '8.a');
 
-  // 1. Pokud je skupina ve výslovně vyloučených skupinách (např. VV, Dív) -> ignorovat!
-  if (normGroup) {
-    for (const excluded of EXCLUDED_GROUPS) {
-      if (normGroup.toLowerCase().includes(excluded.toLowerCase())) {
-        return false;
-      }
-    }
+  if (tokens.length > 0) {
+    const userTokens = new Set(Array.from(USER_GROUP_TOKENS).map(t => t.toLowerCase()));
+    return tokens.some(t => userTokens.has(t.toLowerCase()));
   }
 
-  // 2. Kontrola podle specifického předmětu
-  const userPref = USER_ATTENDED_GROUPS[normSubject];
-  if (userPref) {
-    // Pokud je vyučující uvedený a známe učitele
-    if (userPref.teacherPattern && normOrigTeacher) {
-      if (userPref.teacherPattern.test(normOrigTeacher)) {
-        return true;
-      }
-    }
+  const subject = (change.subject || '').trim().toLowerCase();
+  return Array.from(USER_SUBJECTS).some(s => s.toLowerCase() === subject);
+}
 
-    // Pokud je skupina uvedena a známe skupinu
-    if (userPref.groupPattern && normGroup) {
-      return userPref.groupPattern.test(normGroup);
-    }
+function cleanCellText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-    // Pokud předmět je AJ a skupina je VV (nebo učitel Hart) -> NE
-    if (normSubject === 'AJ') {
-      if (/VV/i.test(normGroup) || /Hart/i.test(normOrigTeacher)) {
-        return false;
-      }
-      if (/HV/i.test(normGroup) || /Fejt/i.test(normOrigTeacher)) {
-        return true;
-      }
-    }
-  }
-
-  // 3. Pro celou třídu (žádná specifická vyloučená skupina)
-  return true;
+/**
+ * Doplní rok k datu bez roku (D.M.) podle data stránky; řeší přelom prosinec/leden.
+ */
+function inferLinkedDate(day: number, month: number, pageDate: string): string | undefined {
+  const parts = parseCzDateParts(normalizeCzDate(pageDate));
+  if (!parts) return undefined;
+  let year = parts.year;
+  const pageMonth = parts.monthZeroIndexed + 1;
+  if (month < pageMonth - 6) year += 1;
+  else if (month > pageMonth + 6) year -= 1;
+  return `${day}.${month}.${year}`;
 }
 
 /**
@@ -137,6 +113,7 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
   // Datum
   const dateMatch = html.match(/id="DateEdit_I"[^>]*value="([^"]+)"/i) || html.match(/value="([^"]+)"[^>]*id="DateEdit_I"/i);
   const date = dateMatch ? dateMatch[1].trim() : '';
+  const dateNorm = normalizeCzDate(date);
 
   // Nalezení bloku pro 8.A
   const markerRegex = /<td[^>]*style="[^"]*width:22%[^"]*"[^>]*>\s*8\.A\s*<\/td>[\s\S]*?<table[^>]*class="inner"[^>]*>([\s\S]*?)<\/table>/i;
@@ -155,7 +132,7 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
       const cells: string[] = [];
       let tdMatch;
       while ((tdMatch = tdRegex.exec(rowContent)) !== null) {
-        cells.push(tdMatch[1].replace(/<[^>]+>/g, '').trim());
+        cells.push(cleanCellText(tdMatch[1]));
       }
 
       if (cells.length >= 5) {
@@ -168,9 +145,29 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
         const room = cells[3] || '';
         const changeType = cells[4] || '';
         const substitute = cells[5] || '';
-        const originalTeacher = (cells[6] || '').replace(/[()]/g, '').trim();
+        const lastCol = cells[6] || '';
 
-        classChanges.push({
+        const kind = classifyChange(changeType);
+        let direction: 'in' | 'out' | undefined;
+        if (changeType.includes('<<')) direction = 'in';
+        else if (changeType.includes('>>')) direction = 'out';
+
+        // Odkaz na protější hodinu: "z [D.M.] N. hod" / "na [D.M.] N. hod"
+        const linkMatch = lastCol.match(/^(z|ze|na)\s+(?:(\d{1,2})\.\s*(\d{1,2})\.\s*)?(\d+)\.\s*hod/i);
+        let linkedDate: string | undefined;
+        let linkedPeriod: number | undefined;
+        let originalTeacher = lastCol.replace(/[()]/g, '').trim();
+
+        if ((kind === 'move' || kind === 'swap' || direction) && linkMatch) {
+          if (!direction) direction = linkMatch[1].toLowerCase() === 'na' ? 'out' : 'in';
+          linkedPeriod = parseInt(linkMatch[4], 10);
+          linkedDate = linkMatch[2]
+            ? inferLinkedDate(parseInt(linkMatch[2], 10), parseInt(linkMatch[3], 10), date)
+            : dateNorm;
+          originalTeacher = '';
+        }
+
+        const change: SchoolSubstitutionChange = {
           period,
           periodTime: periodStr,
           subject,
@@ -178,8 +175,14 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
           room,
           changeType,
           substitute,
-          originalTeacher
-        });
+          originalTeacher,
+          kind,
+          date: dateNorm
+        };
+        if (direction) change.direction = direction;
+        if (linkedDate) change.linkedDate = linkedDate;
+        if (linkedPeriod !== undefined) change.linkedPeriod = linkedPeriod;
+        classChanges.push(change);
       }
     }
   }
@@ -234,6 +237,11 @@ function parseCzDateParts(dateStr: string): { day: number; monthZeroIndexed: num
   };
 }
 
+function czDateToTime(dateStr: string): number {
+  const p = parseCzDateParts(normalizeCzDate(dateStr));
+  return p ? Date.UTC(p.year, p.monthZeroIndexed, p.day) : 0;
+}
+
 function formatCzDateDdMmYyyy(date: Date): string {
   const d = String(date.getUTCDate()).padStart(2, '0');
   const m = String(date.getUTCMonth() + 1).padStart(2, '0');
@@ -242,7 +250,7 @@ function formatCzDateDdMmYyyy(date: Date): string {
 }
 
 /**
- * Načte suplování pro konkrétní budoucí den pomocí ASP.NET postbacku na DateEdit
+ * Načte suplování pro konkrétní den (i minulý) pomocí ASP.NET postbacku na DateEdit
  */
 async function fetchBakalariDatePost(
   baseUrl: string,
@@ -295,7 +303,7 @@ async function fetchBakalariDatePost(
 }
 
 /**
- * Pokusí se načíst aktuální suplování z GHB (včetně dalších dostupných dnů dopředu)
+ * Pokusí se načíst aktuální suplování z GHB (včetně uplynulých dnů aktuálního týdne a dalších dostupných dnů dopředu)
  */
 export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResult> {
   const directBakalariUrl = 'https://ghb.bakalari.cz/next/zmeny.aspx';
@@ -349,12 +357,24 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
         futureTargets.push(candidate);
       }
 
-      if (futureTargets.length > 0) {
-        const futureResults = await Promise.all(
-          futureTargets.map(target => fetchBakalariDatePost(workingUrl!, initHtml!, target))
+      // Pro zobrazení celého aktuálního týdne dočteme i uplynulé školní dny (pondělí až včera)
+      const baseDate = new Date(Date.UTC(baseParts.year, baseParts.monthZeroIndexed, baseParts.day));
+      const baseDow = baseDate.getUTCDay() || 7; // 1 = Po ... 7 = Ne
+      const pastTargets: Date[] = [];
+      for (let back = baseDow - 1; back >= 1; back--) {
+        const candidate = new Date(Date.UTC(baseParts.year, baseParts.monthZeroIndexed, baseParts.day - back));
+        const dow = candidate.getUTCDay();
+        if (dow === 0 || dow === 6) continue;
+        pastTargets.push(candidate);
+      }
+
+      const allTargets = [...pastTargets, ...futureTargets];
+      if (allTargets.length > 0) {
+        const results = await Promise.all(
+          allTargets.map(target => fetchBakalariDatePost(workingUrl!, initHtml!, target))
         );
 
-        for (const res of futureResults) {
+        for (const res of results) {
           if (res && res.date) {
             const norm = normalizeCzDate(res.date);
             if (!seenDates.has(norm)) {
@@ -365,6 +385,9 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
         }
       }
     }
+
+    // Dny seřadíme chronologicky
+    days.sort((x, y) => czDateToTime(x.date) - czDateToTime(y.date));
 
     return {
       days,
@@ -402,7 +425,8 @@ function fetchLiveSuplovaniFallback(): DailySubstitutionResult {
         room: '',
         changeType: 'odpadá',
         substitute: '',
-        originalTeacher: 'Bici'
+        originalTeacher: 'Bici',
+        kind: 'cancel'
       },
       {
         period: 6,
@@ -412,7 +436,8 @@ function fetchLiveSuplovaniFallback(): DailySubstitutionResult {
         room: '',
         changeType: 'odpadá',
         substitute: '',
-        originalTeacher: 'Hart'
+        originalTeacher: 'Hart',
+        kind: 'cancel'
       },
       {
         period: 6,
@@ -422,7 +447,8 @@ function fetchLiveSuplovaniFallback(): DailySubstitutionResult {
         room: '',
         changeType: 'odpadá',
         substitute: '',
-        originalTeacher: 'Fejt'
+        originalTeacher: 'Fejt',
+        kind: 'cancel'
       }
     ],
     userChanges: [
@@ -434,7 +460,8 @@ function fetchLiveSuplovaniFallback(): DailySubstitutionResult {
         room: '',
         changeType: 'odpadá',
         substitute: '',
-        originalTeacher: 'Bici'
+        originalTeacher: 'Bici',
+        kind: 'cancel'
       },
       {
         period: 6,
@@ -444,10 +471,226 @@ function fetchLiveSuplovaniFallback(): DailySubstitutionResult {
         room: '',
         changeType: 'odpadá',
         substitute: '',
-        originalTeacher: 'Fejt'
+        originalTeacher: 'Fejt',
+        kind: 'cancel'
       }
     ],
     fetchTimestamp: new Date().toISOString(),
     source: 'cached'
   };
+}
+
+// ---------------------------------------------------------------------------
+// Efektivní rozvrh dne (základní rozvrh + změny)
+// ---------------------------------------------------------------------------
+
+function sameSubject(a: string, b: string): boolean {
+  return (a || '').trim().toUpperCase() === (b || '').trim().toUpperCase();
+}
+
+/** Najde v rozvrhu studenta hodinu daného předmětu (přednostně v daný den) – kvůli učiteli a skupině. */
+function findBaseLessonForSubject(subject: string, date: Date): TimetableLesson | undefined {
+  for (let p = 0; p <= 9; p++) {
+    const l = getActiveLesson(date, p);
+    if (l && sameSubject(l.subject, subject)) return l;
+  }
+  for (const day of Object.values(SCHOOL_TIMETABLE)) {
+    for (const lessons of Object.values(day)) {
+      const l = lessons.find(x => sameSubject(x.subject, subject));
+      if (l) return l;
+    }
+  }
+  return undefined;
+}
+
+function isOtherDay(ch: SchoolSubstitutionChange): boolean {
+  return !!(ch.linkedDate && ch.date && ch.linkedDate !== ch.date);
+}
+
+/** "6. hod" nebo "1.12. 6. hod", pokud je protější hodina v jiný den */
+function linkedLocation(ch: SchoolSubstitutionChange): string {
+  const p = ch.linkedPeriod !== undefined ? `${ch.linkedPeriod}. hod` : '';
+  return isOtherDay(ch) ? `${ch.linkedDate} ${p}` : p;
+}
+
+function fromHod(n: number | undefined): string {
+  if (n === undefined) return '';
+  return [2, 3, 4, 6, 7].includes(n) ? `ze ${n}. hod` : `z ${n}. hod`;
+}
+
+/**
+ * Sestaví skutečný průběh dne: základní rozvrh upravený o změny studenta.
+ */
+export function getEffectiveDayLessons(
+  date: Date,
+  changes: SchoolSubstitutionChange[]
+): Record<number, EffectiveLesson> {
+  const result: Record<number, EffectiveLesson> = {};
+  for (let p = 0; p <= 9; p++) {
+    const base = getActiveLesson(date, p);
+    if (base) result[p] = { lesson: { ...base }, status: 'normal' };
+  }
+
+  // 1) odpadnutí a odchod hodiny
+  for (const ch of changes) {
+    const cur = result[ch.period];
+    if (!cur) continue;
+    if (ch.kind === 'cancel') {
+      result[ch.period] = { ...cur, status: 'cancelled', change: ch };
+    } else if ((ch.kind === 'move' || ch.kind === 'swap') && ch.direction === 'out') {
+      const loc = linkedLocation(ch);
+      result[ch.period] = {
+        ...cur,
+        status: 'moved-out',
+        change: ch,
+        note: ch.kind === 'swap' ? `výměna na ${loc}` : `přesunuto na ${loc}`
+      };
+    }
+  }
+
+  // 2) příchod hodiny (přepíše cokoli, i prázdnou hodinu)
+  for (const ch of changes) {
+    if (ch.direction !== 'in' || (ch.kind !== 'move' && ch.kind !== 'swap')) continue;
+    const base = findBaseLessonForSubject(ch.subject, date);
+    const fromText = isOtherDay(ch) ? `z ${ch.linkedDate} ${ch.linkedPeriod}. hod` : fromHod(ch.linkedPeriod);
+    result[ch.period] = {
+      lesson: {
+        subject: ch.subject,
+        teacher: ch.substitute || base?.teacher || '',
+        room: ch.room || '',
+        group: base?.group || '8.A'
+      },
+      status: ch.kind === 'swap' ? 'swapped-in' : 'moved-in',
+      change: ch,
+      note: ch.kind === 'swap' ? `výměna ${fromText}` : fromText
+    };
+  }
+
+  // 3) spojení, změna, suplování a ostatní
+  for (const ch of changes) {
+    if (ch.kind === 'cancel' || ch.kind === 'move' || ch.kind === 'swap') continue;
+    const cur = result[ch.period];
+    if (cur) {
+      if (cur.status === 'cancelled') continue;
+      result[ch.period] = {
+        lesson: {
+          ...cur.lesson,
+          subject: ch.subject || cur.lesson.subject,
+          teacher: ch.substitute || cur.lesson.teacher,
+          room: ch.room || cur.lesson.room
+        },
+        status: cur.status === 'moved-in' || cur.status === 'swapped-in' ? cur.status : 'changed',
+        change: ch,
+        note: cur.note
+      };
+    } else {
+      const base = findBaseLessonForSubject(ch.subject, date);
+      result[ch.period] = {
+        lesson: {
+          subject: ch.subject,
+          teacher: ch.substitute || base?.teacher || '',
+          room: ch.room || base?.room || '',
+          group: base?.group || '8.A'
+        },
+        status: 'changed',
+        change: ch
+      };
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Změny studenta pro daný den. Pokud den nebyl načten, doplní se příchozí hodiny
+ * z odchozích přesunů/výměn jiných dní, které na tento den odkazují.
+ */
+export function getChangesForDate(
+  dateNorm: string,
+  days: DailySubstitutionResult[]
+): SchoolSubstitutionChange[] {
+  const found = days.find(d => normalizeCzDate(d.date) === dateNorm);
+  if (found) return found.userChanges;
+
+  const synthesized: SchoolSubstitutionChange[] = [];
+  for (const d of days) {
+    for (const ch of d.userChanges) {
+      if (ch.direction !== 'out' || (ch.kind !== 'move' && ch.kind !== 'swap')) continue;
+      if (ch.linkedDate !== dateNorm || ch.linkedPeriod === undefined) continue;
+      synthesized.push({
+        period: ch.linkedPeriod,
+        periodTime: '',
+        subject: ch.subject,
+        group: ch.group,
+        room: '',
+        changeType: ch.kind === 'swap' ? 'výměna <<' : 'přesun <<',
+        substitute: '',
+        originalTeacher: '',
+        kind: ch.kind,
+        direction: 'in',
+        linkedDate: ch.date || normalizeCzDate(d.date),
+        linkedPeriod: ch.period,
+        date: dateNorm
+      });
+    }
+  }
+  return synthesized;
+}
+
+/**
+ * Změny pro přehled: odchozí řádek se skryje, pokud je ve stejný den odpovídající příchozí řádek.
+ */
+export function getDisplayChanges(changes: SchoolSubstitutionChange[]): SchoolSubstitutionChange[] {
+  return changes.filter(out => {
+    if (out.direction !== 'out') return true;
+    if (isOtherDay(out)) return true;
+    return !changes.some(inn =>
+      inn.direction === 'in' &&
+      sameSubject(inn.subject, out.subject) &&
+      inn.linkedPeriod === out.period &&
+      out.linkedPeriod === inn.period
+    );
+  });
+}
+
+/** Lidsky čitelný popis změny (česky) */
+export function describeChange(ch: SchoolSubstitutionChange): string {
+  const subj = ch.subject;
+  const otherDay = isOtherDay(ch);
+  const lp = ch.linkedPeriod;
+  const linked = `${otherDay ? `${ch.linkedDate} ` : ''}${lp}. hod`;
+
+  switch (ch.kind) {
+    case 'cancel':
+      return `${subj} odpadá`;
+    case 'move': {
+      if (lp === undefined) return `${subj} přesun`;
+      if (ch.direction === 'out') {
+        return otherDay
+          ? `${subj} přesun z ${ch.period}. hod na ${linked}`
+          : `${subj} přesun z ${ch.period}. na ${lp}. hod`;
+      }
+      return otherDay
+        ? `${subj} přesun z ${linked} na ${ch.period}. hod`
+        : `${subj} přesun z ${lp}. na ${ch.period}. hod`;
+    }
+    case 'swap': {
+      if (lp === undefined) return `${subj} výměna`;
+      if (ch.direction === 'out') return `${subj} výměna: z ${ch.period}. hod na ${linked}`;
+      const from = otherDay ? `z ${linked}` : fromHod(lp);
+      return `${subj} výměna: ${from} na ${ch.period}. hod`;
+    }
+    case 'merge':
+      return `${subj} spojeno${ch.substitute ? ` (${ch.substitute})` : ''}`;
+    case 'substitute':
+      return `${subj} suplování${ch.substitute ? ` (${ch.substitute})` : ''}`;
+    case 'change': {
+      const parts: string[] = [];
+      if (ch.room) parts.push(`učebna ${ch.room}`);
+      if (ch.substitute) parts.push(`učitel ${ch.substitute}`);
+      return `${subj} změna${parts.length ? ` – ${parts.join(', ')}` : ''}`;
+    }
+    default:
+      return `${subj} ${ch.changeType}`.trim();
+  }
 }
