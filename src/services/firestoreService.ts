@@ -461,10 +461,29 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
         const merged: CalendarEvent[] = [];
         const seenKeys = new Set<string>();
 
-        // We give priority to local modifications if the local timestamp or event matches
+        // Vyhrává novější verze podle updatedAt (změna z jiného zařízení, např. mobilu,
+        // nesmí být přepsána starou lokální kopií). Bez časové značky na obou stranách
+        // ponecháme lokální verzi (chrání čerstvé lokální úpravy před zastaralým snapshotem).
+        const stamp = (e: CalendarEvent) => e.updatedAt || '';
         for (const rem of remoteEvents) {
           const loc = localMap.get(rem.id);
-          const finalEv = loc ? { ...rem, ...loc } : rem;
+          let finalEv: CalendarEvent = rem;
+          if (loc) {
+            if (stamp(rem) > stamp(loc)) {
+              finalEv = rem;
+            } else {
+              finalEv = { ...rem, ...loc };
+              // Lokální verze je novější -> zápis do Firestore se zřejmě nepovedl (offline), zkusíme ho znovu
+              if (stamp(loc) > stamp(rem)) {
+                const retryPayload: Record<string, any> = {};
+                for (const [k, v] of Object.entries(loc)) {
+                  if (v !== undefined && k !== 'id') retryPayload[k] = v;
+                }
+                setDoc(doc(db, 'calendar_events', loc.id), retryPayload, { merge: true })
+                  .catch(err => console.warn('Opakovaný zápis do Firestore selhal:', err));
+              }
+            }
+          }
           
           const uniqueKey = `${finalEv.date}_${finalEv.title}_${finalEv.category}`;
           if (!seenKeys.has(uniqueKey)) {
@@ -517,7 +536,8 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
     tutoring: event.tutoring,
     recurringSeriesId: event.recurringSeriesId,
     isDone: event.isDone || false,
-    createdAt: now
+    createdAt: now,
+    updatedAt: now
   };
 
   // 1. Save locally
@@ -535,7 +555,8 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
       color: event.color || 'blue',
       category: event.category || 'event',
       isDone: event.isDone || false,
-      createdAt: now
+      createdAt: now,
+      updatedAt: now
     };
     if (event.description) payload.description = event.description;
     if (event.startTime) payload.startTime = event.startTime;
@@ -551,7 +572,10 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
   return eventId;
 };
 
-export const updateCalendarEvent = async (eventId: string, data: Partial<CalendarEvent>) => {
+export const updateCalendarEvent = async (eventId: string, incoming: Partial<CalendarEvent>) => {
+  // Časová značka změny – podle ní se při synchronizaci mezi zařízeními pozná novější verze
+  const data: Partial<CalendarEvent> = { ...incoming, updatedAt: new Date().toISOString() };
+
   // 1. Update locally
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);

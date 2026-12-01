@@ -118,6 +118,7 @@ export interface CalendarEvent {
   recurringSeriesId?: string; // ID série opakování
   isDone?: boolean;
   createdAt: string;
+  updatedAt?: string; // ISO čas poslední ruční změny – při synchronizaci mezi zařízeními vyhrává novější verze
 }
 
 export type SchoolEventItemType = 'exam' | 'oral_exam' | 'homework'; // písemka | zkoušení | domácí úkol

@@ -90,6 +90,27 @@ const DAYS_OF_WEEK = [
   { id: 0, label: 'Neděle', short: 'Ne' }
 ];
 
+// Cesty k pravidelným aktivitám: tento čas před/po události je také obsazený
+// (nelze doučovat ani nic jiného). Klíč = regex na název události.
+const TRAVEL_BUFFERS: { pattern: RegExp; beforeMin: number; afterMin: number }[] = [
+  { pattern: /klav[ií]r/i, beforeMin: 20, afterMin: 25 }
+];
+
+// Obsazený interval události v minutách od půlnoci včetně případné cesty tam a zpět
+const getBusyRangeMinutes = (ev: CalendarEvent): { start: number; end: number } | null => {
+  if (!ev.startTime) return null;
+  const toMin = (t: string) => {
+    const [h, m] = t.split(':').map(Number);
+    return h * 60 + m;
+  };
+  const start = toMin(ev.startTime);
+  const end = ev.endTime ? toMin(ev.endTime) : start + 60;
+  const buffer = TRAVEL_BUFFERS.find(b => b.pattern.test(ev.title || ''));
+  return buffer
+    ? { start: start - buffer.beforeMin, end: end + buffer.afterMin }
+    : { start, end };
+};
+
 // Barva studenta na barvu štítku
 const mapColorNameToKey = (c: string): string => {
   const l = c.toLowerCase();
@@ -436,8 +457,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     for (const d of dates) {
       const dayEvents = events.filter(e => e.date === d && !!e.startTime && e.id !== editingEvent?.id);
       for (const ev of dayEvents) {
-        const evStart = toMinutes(ev.startTime!);
-        const evEnd = ev.endTime ? toMinutes(ev.endTime) : evStart + 60;
+        const { start: evStart, end: evEnd } = getBusyRangeMinutes(ev)!;
         if (Math.max(newStart, evStart) < Math.min(newEnd, evEnd)) {
           conflicts.push(`${d} (${ev.title} v ${ev.startTime})`);
         }
@@ -453,13 +473,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       return h * 60 + m;
     };
     return events.find(ev => {
-      if (ev.category !== 'unavailable' || ev.date !== d || ev.id === editingEvent?.id) return false;
-      // Blok bez času = nemůžu celý den
-      if (!ev.startTime || !sTime) return true;
+      if (ev.date !== d || ev.id === editingEvent?.id) return false;
+      // Blokuje: blok "Nemůžu" a aktivity s cestou (klavír) včetně cesty tam a zpět
+      const hasTravel = TRAVEL_BUFFERS.some(b => b.pattern.test(ev.title || ''));
+      if (ev.category !== 'unavailable' && !hasTravel) return false;
+      // Blok "Nemůžu" bez času = nemůžu celý den
+      if (!ev.startTime) return ev.category === 'unavailable';
+      if (!sTime) return true;
       const newStart = toMinutes(sTime);
       const newEnd = eTime ? toMinutes(eTime) : newStart + 60;
-      const evStart = toMinutes(ev.startTime);
-      const evEnd = ev.endTime ? toMinutes(ev.endTime) : evStart + 60;
+      const { start: evStart, end: evEnd } = getBusyRangeMinutes(ev)!;
       return Math.max(newStart, evStart) < Math.min(newEnd, evEnd);
     });
   };
@@ -509,7 +532,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     if (category === 'tutoring' && tutoringTimeChanged) {
       const blocker = findUnavailableConflict(eventDate, startTime, endTime);
       if (blocker) {
-        alert(`V tomto čase máte blok „Nemůžu“ (${blocker.title}${blocker.startTime ? `, ${blocker.startTime}–${blocker.endTime || ''}` : ', celý den'}). Doučování sem nelze naplánovat.`);
+        alert(`V tomto čase nemůžete (${blocker.title}${blocker.category !== 'unavailable' ? ' včetně cesty tam a zpět' : ''}${blocker.startTime ? `, ${blocker.startTime}–${blocker.endTime || ''}` : ', celý den'}). Doučování sem nelze naplánovat.`);
         return;
       }
     }
@@ -642,7 +665,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           const blocked = occurrences.filter(occ => findUnavailableConflict(occ.date, occ.sTime, occ.eTime));
           if (blocked.length > 0) {
             const proceed = window.confirm(
-              `${blocked.length} ${blocked.length === 1 ? 'termín koliduje' : 'termínů koliduje'} s blokem „Nemůžu“ a ${blocked.length === 1 ? 'bude vynechán' : 'budou vynechány'}:\n${blocked.slice(0, 3).map(o => `${o.date} ${o.sTime || ''}`).join('\n')}${blocked.length > 3 ? '\na další...' : ''}\n\nPokračovat?`
+              `${blocked.length} ${blocked.length === 1 ? 'termín koliduje' : 'termínů koliduje'} s blokem „Nemůžu“ nebo s klavírem (včetně cesty) a ${blocked.length === 1 ? 'bude vynechán' : 'budou vynechány'}:\n${blocked.slice(0, 3).map(o => `${o.date} ${o.sTime || ''}`).join('\n')}${blocked.length > 3 ? '\na další...' : ''}\n\nPokračovat?`
             );
             if (!proceed) {
               setSaving(false);
@@ -906,11 +929,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       // Najdeme všechny existující události pro daný den s časem a seřadíme je
       const dayBusyIntervals: { start: number; end: number }[] = events
         .filter(e => e.date === dStr && !!e.startTime && e.id !== cancelModalEvent?.id)
-        .map(e => {
-          const s = toMinutes(e.startTime!);
-          const eMin = e.endTime ? toMinutes(e.endTime) : s + 60;
-          return { start: s, end: eMin };
-        })
+        // včetně cesty tam/zpět u aktivit jako klavír
+        .map(e => getBusyRangeMinutes(e)!)
         .filter(int => int.end > dayEarliestStartMin && int.start < hardEndMinute)
         .sort((a, b) => a.start - b.start);
 
@@ -2225,11 +2245,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         // Generování možných začátků v rámci vybraného bloku
         const generatePossibleStarts = (block: typeof selectedCompensationBlock, duration: number) => {
           if (!block) return [];
-          const list: string[] = [];
-          for (let m = block.startMin; m + duration <= block.endMin; m += 15) {
-            list.push(toTimeStr(m));
+          // Nabízíme celé čtvrthodiny (16:00, 16:15, ...) + přesný začátek bloku
+          // + nejpozdější možný začátek (konec bloku - délka), i když nejsou zarovnané.
+          // Dřív se krokovalo od začátku bloku (např. 15:50, 16:05, ...), takže časy jako 17:00 chyběly.
+          const latest = block.endMin - duration;
+          if (latest < block.startMin) return [];
+          const mins = new Set<number>([block.startMin, latest]);
+          for (let m = Math.ceil(block.startMin / 15) * 15; m <= latest; m += 15) {
+            mins.add(m);
           }
-          return list;
+          return Array.from(mins).sort((a, b) => a - b).map(toTimeStr);
         };
 
         return (
