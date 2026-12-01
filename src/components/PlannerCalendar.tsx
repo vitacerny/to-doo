@@ -183,6 +183,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // Zrušení / Náhrada hodiny
   const [cancelModalEvent, setCancelModalEvent] = useState<CalendarEvent | null>(null);
   const [showReschedulePicker, setShowReschedulePicker] = useState(false);
+  // Fronta hodin doučování kolidujících s nově uloženým blokem "Nemůžu" (ID, chronologicky)
+  const [unavailableQueue, setUnavailableQueue] = useState<string[]>([]);
+  const [unavailableQueueTotal, setUnavailableQueueTotal] = useState(0);
   const [pendingCompensations, setPendingCompensations] = useState<PendingCompensation[]>([]);
   // Zvolený časový blok při upřesňování náhrady
   const [selectedCompensationBlock, setSelectedCompensationBlock] = useState<{
@@ -246,6 +249,25 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       };
     }
   }, [currentUser]);
+
+  // Postupné otevírání dialogu zrušení pro hodiny kolidující s blokem "Nemůžu".
+  // Jakmile se dialog zavře (zrušeno / nahrazeno / ponecháno), otevře se další hodina ve frontě.
+  useEffect(() => {
+    if (cancelModalEvent) return;
+    if (unavailableQueue.length === 0) {
+      if (unavailableQueueTotal > 0) setUnavailableQueueTotal(0);
+      return;
+    }
+    const [nextId, ...rest] = unavailableQueue;
+    // Bereme aktuální verzi hodiny (předmět se mohl po přebalancování série změnit)
+    const fresh = events.find(ev => ev.id === nextId);
+    setUnavailableQueue(rest);
+    if (fresh) {
+      setShowReschedulePicker(false);
+      setSelectedCompensationBlock(null);
+      setCancelModalEvent(fresh);
+    }
+  }, [cancelModalEvent, unavailableQueue, unavailableQueueTotal, events]);
 
   // Přepnutí cíle doučování: Přijímačkové -> do přijímaček, Průběžné -> do konce roku
   const handleGoalChange = (newGoal: TutoringGoal) => {
@@ -429,6 +451,33 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     });
   };
 
+  // Najde budoucí hodiny doučování v zadaných časech bloku "Nemůžu" a zařadí je
+  // postupně (od nejdřívější) do dialogu pro zrušení hodiny
+  const queueTutoringConflicts = (ranges: { date: string; sTime?: string; eTime?: string }[]) => {
+    const toMinutes = (timeStr: string) => {
+      const [h, m] = timeStr.split(':').map(Number);
+      return h * 60 + m;
+    };
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    const hits = events.filter(ev => {
+      if (ev.category !== 'tutoring' || ev.date < todayStr) return false;
+      return ranges.some(r => {
+        if (r.date !== ev.date) return false;
+        if (!r.sTime || !ev.startTime) return true;
+        const rs = toMinutes(r.sTime);
+        const re = r.eTime ? toMinutes(r.eTime) : rs + 60;
+        const es = toMinutes(ev.startTime);
+        const ee = ev.endTime ? toMinutes(ev.endTime) : es + 60;
+        return Math.max(rs, es) < Math.min(re, ee);
+      });
+    }).sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || '').localeCompare(b.startTime || ''));
+
+    if (hits.length > 0) {
+      setUnavailableQueue(hits.map(h => h.id));
+      setUnavailableQueueTotal(hits.length);
+    }
+  };
+
   // Save Event(s)
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -439,8 +488,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       return;
     }
 
-    // Jednorázové doučování (nové i upravované) nesmí zasahovat do bloku "Nemůžu"
-    if (category === 'tutoring' && (editingEvent || !isRecurring)) {
+    // Jednorázové doučování nesmí zasahovat do bloku "Nemůžu".
+    // U úpravy kontrolujeme jen při změně data/času, aby šla upravit poznámka/stav lekce, která už v bloku je.
+    const tutoringTimeChanged = editingEvent
+      ? (eventDate !== editingEvent.date || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || ''))
+      : !isRecurring;
+    if (category === 'tutoring' && tutoringTimeChanged) {
       const blocker = findUnavailableConflict(eventDate, startTime, endTime);
       if (blocker) {
         alert(`V tomto čase máte blok „Nemůžu“ (${blocker.title}${blocker.startTime ? `, ${blocker.startTime}–${blocker.endTime || ''}` : ', celý den'}). Doučování sem nelze naplánovat.`);
@@ -511,6 +564,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               studentColor: studentColor.trim() || editingEvent.tutoring?.studentColor
             }, currentUser.uid);
           }
+        }
+
+        if (category === 'unavailable') {
+          queueTutoringConflicts([{ date: eventDate, sTime: startTime, eTime: endTime }]);
         }
 
         setIsModalOpen(false);
@@ -595,7 +652,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           if (c.length > 0) conflicts.push(...c);
         }
 
-        if (conflicts.length > 0) {
+        // U bloku "Nemůžu" kolize řešíme až po uložení (nabídka zrušení dotčených hodin)
+        if (conflicts.length > 0 && category !== 'unavailable') {
           const proceed = window.confirm(
             `Pozor, v některých termínech máte kolizi s jinou událostí:\n${conflicts.slice(0, 3).join('\n')}${conflicts.length > 3 ? '\na další...' : ''}\n\nChcete opakující se událost přesto naplánovat?`
           );
@@ -637,6 +695,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             recurringSeriesId: seriesId,
             isDone: false
           });
+        }
+
+        if (category === 'unavailable') {
+          queueTutoringConflicts(occurrences.map(o => ({ date: o.date, sTime: o.sTime, eTime: o.eTime })));
         }
       } else {
         // Jednorázová událost
@@ -688,6 +750,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             seriesId: matchedSeriesId,
             studentColor: studentColor.trim()
           }, currentUser.uid);
+        }
+
+        if (category === 'unavailable') {
+          queueTutoringConflicts([{ date: eventDate, sTime: startTime, eTime: endTime }]);
         }
       }
 
@@ -2176,6 +2242,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               </div>
 
               <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+                {unavailableQueueTotal > 0 && (
+                  <div className="p-3 rounded-2xl bg-slate-100 border border-slate-200 text-[11px] text-slate-700 font-medium">
+                    🚫 Tato hodina koliduje s blokem <strong>„Nemůžu“</strong> – hodina {unavailableQueueTotal - unavailableQueue.length} z {unavailableQueueTotal}.
+                    Zavřením okna hodinu ponecháte a přejdete na další.
+                  </div>
+                )}
                 <p className="text-sm text-slate-700">
                   Chcete zrušit hodinu <strong>{ev.title}</strong> dne <strong>{format(new Date(ev.date + 'T12:00:00'), 'EEEE d. M. yyyy', { locale: cs })}</strong> v čase {ev.startTime}–{ev.endTime}?
                 </p>
@@ -2495,7 +2567,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                   }}
                   className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl text-xs font-semibold transition cursor-pointer"
                 >
-                  Zavřít okno
+                  {unavailableQueueTotal > 0
+                    ? (unavailableQueue.length > 0 ? 'Ponechat hodinu a pokračovat' : 'Ponechat hodinu')
+                    : 'Zavřít okno'}
                 </button>
               </div>
             </div>
