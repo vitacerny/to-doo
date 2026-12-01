@@ -302,6 +302,42 @@ async function fetchBakalariDatePost(
   }
 }
 
+// ---------- Mezipaměť posledních živých dat (sdílí rozvrh i plánovač doučování) ----------
+const SUPLOVANI_CACHE_KEY = 'suplovani_cache_v1';
+export const SUPLOVANI_CHANGED_EVENT = 'suplovani_changed';
+
+function saveSuplovaniCache(result: MultiDaySubstitutionResult): void {
+  try {
+    localStorage.setItem(SUPLOVANI_CACHE_KEY, JSON.stringify(result));
+  } catch {
+    // localStorage nemusí být dostupné
+  }
+  try {
+    window.dispatchEvent(new Event(SUPLOVANI_CHANGED_EVENT));
+  } catch {
+    // mimo prohlížeč
+  }
+}
+
+/** Vrátí naposledy úspěšně načtená živá data z Bakalářů (nebo null) */
+export function getCachedSuplovani(): MultiDaySubstitutionResult | null {
+  try {
+    const raw = localStorage.getItem(SUPLOVANI_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MultiDaySubstitutionResult;
+    return parsed && Array.isArray(parsed.days) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Stáří mezipaměti v minutách (Infinity, pokud není) */
+export function getSuplovaniCacheAgeMinutes(): number {
+  const cached = getCachedSuplovani();
+  if (!cached?.fetchTimestamp) return Infinity;
+  return (Date.now() - new Date(cached.fetchTimestamp).getTime()) / 60000;
+}
+
 /**
  * Pokusí se načíst aktuální suplování z GHB (včetně uplynulých dnů aktuálního týdne a dalších dostupných dnů dopředu)
  */
@@ -389,11 +425,18 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
     // Dny seřadíme chronologicky
     days.sort((x, y) => czDateToTime(x.date) - czDateToTime(y.date));
 
-    return {
+    const liveResult: MultiDaySubstitutionResult = {
       days,
       fetchTimestamp: new Date().toISOString(),
       source: 'live'
     };
+    saveSuplovaniCache(liveResult);
+    return liveResult;
+  }
+
+  const cached = getCachedSuplovani();
+  if (cached) {
+    return { ...cached, source: 'cached' };
   }
 
   const fallback = await fetchLiveSuplovaniFallback();

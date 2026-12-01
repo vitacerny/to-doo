@@ -49,6 +49,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { SchoolTimetable, getSchoolDayEndDetails } from './SchoolTimetable';
+import { fetchMultiDaySuplovani, getSuplovaniCacheAgeMinutes, SUPLOVANI_CHANGED_EVENT } from '../services/suplovaniService';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -249,6 +250,18 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       };
     }
   }, [currentUser]);
+
+  // Změny v rozvrhu z Bakalářů ovlivňují konec vyučování (a tím nejdřívější začátek doučování).
+  // Pokud jsou data v mezipaměti starší než 30 min, načteme je znovu; po načtení se plánovač překreslí.
+  const [, setSuplovaniVersion] = useState(0);
+  useEffect(() => {
+    const handleSuplovaniChange = () => setSuplovaniVersion(v => v + 1);
+    window.addEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
+    if (getSuplovaniCacheAgeMinutes() > 30) {
+      fetchMultiDaySuplovani().catch(err => console.warn('Načtení změn rozvrhu selhalo:', err));
+    }
+    return () => window.removeEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
+  }, []);
 
   // Postupné otevírání dialogu zrušení pro hodiny kolidující s blokem "Nemůžu".
   // Jakmile se dialog zavře (zrušeno / nahrazeno / ponecháno), otevře se další hodina ve frontě.

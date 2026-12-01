@@ -37,7 +37,8 @@ import {
   deleteSchoolEvent 
 } from '../services/firestoreService';
 import { 
-  fetchMultiDaySuplovani, 
+  fetchMultiDaySuplovani,
+  getCachedSuplovani,
   MultiDaySubstitutionResult,
   SchoolSubstitutionChange,
   normalizeCzDate,
@@ -85,24 +86,19 @@ export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: s
   const dayOfWeek = getDay(date); // 0 = Ne, 1 = Po, ..., 6 = So
   if (dayOfWeek < 1 || dayOfWeek > 5) return null; // Víkend nemá školu
 
-  const isoWeek = getISOWeekNumber(date);
-  const isEvenWeek = isoWeek % 2 === 0;
+  // Skutečný rozvrh daného dne včetně změn z Bakalářů (odpadlé / přesunuté hodiny),
+  // pokud máme v mezipaměti načtená data. Jinak se použije běžný rozvrh.
+  const cached = getCachedSuplovani();
+  const changes = cached
+    ? getChangesForDate(normalizeCzDate(format(date, 'd.M.yyyy')), cached.days)
+    : [];
+  const effective = getEffectiveDayLessons(date, changes);
 
-  const dayLessons = SCHOOL_TIMETABLE[dayOfWeek] || {};
   let maxPeriod = -1;
-
-  for (const periodStr of Object.keys(dayLessons)) {
+  for (const [periodStr, eff] of Object.entries(effective)) {
+    if (eff.status === 'cancelled' || eff.status === 'moved-out') continue;
     const pNum = Number(periodStr);
-    const lessons = dayLessons[pNum] || [];
-    const active = lessons.some(l => {
-      if (!l.weekType || l.weekType === 'both') return true;
-      if (isEvenWeek && l.weekType === 'even') return true;
-      if (!isEvenWeek && l.weekType === 'odd') return true;
-      return false;
-    });
-    if (active && pNum > maxPeriod) {
-      maxPeriod = pNum;
-    }
+    if (pNum > maxPeriod) maxPeriod = pNum;
   }
 
   if (maxPeriod === -1) return null;
@@ -151,7 +147,10 @@ export const SchoolTimetable: React.FC = () => {
   }, [userId]);
 
   // Stav pro online suplování z ghb.bakalari.cz (více dnů dopředu)
-  const [substitutionData, setSubstitutionData] = useState<MultiDaySubstitutionResult | null>(null);
+  const [substitutionData, setSubstitutionData] = useState<MultiDaySubstitutionResult | null>(() => {
+    const cached = getCachedSuplovani();
+    return cached ? { ...cached, source: 'cached' } : null;
+  });
   const [isLoadingSuplovani, setIsLoadingSuplovani] = useState<boolean>(false);
   const [showAllClassChanges, setShowAllClassChanges] = useState<boolean>(false);
 
