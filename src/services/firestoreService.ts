@@ -430,6 +430,65 @@ const notifyCalendarChange = (userId: string) => {
   window.dispatchEvent(new CustomEvent(`calendar_events_changed_${userId}`));
 };
 
+// ---------- Synchronizace mezi zařízeními: neodeslané zápisy a mazání ----------
+
+// ID záznamů smazaných na tomto zařízení, jejichž smazání v databázi ještě neprošlo
+const getPendingDeletesKey = (userId: string) => `calendar_pending_deletes_${userId}`;
+
+const getPendingDeletes = (userId: string): Set<string> => {
+  try {
+    const raw = localStorage.getItem(getPendingDeletesKey(userId));
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const savePendingDeletes = (userId: string, ids: Set<string>) => {
+  try {
+    localStorage.setItem(getPendingDeletesKey(userId), JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignorovat
+  }
+};
+
+const addPendingDelete = (userId: string, id: string) => {
+  const ids = getPendingDeletes(userId);
+  ids.add(id);
+  savePendingDeletes(userId, ids);
+};
+
+const removePendingDelete = (userId: string, id: string) => {
+  const ids = getPendingDeletes(userId);
+  if (ids.delete(id)) savePendingDeletes(userId, ids);
+};
+
+const retryDelete = (userId: string, id: string) => {
+  deleteDoc(doc(db, 'calendar_events', id))
+    .then(() => removePendingDelete(userId, id))
+    .catch(err => console.warn('Opakované smazání ve Firestore selhalo:', err));
+};
+
+// Nahraje celý záznam do Firestore (bez lokálních pomocných polí); po úspěchu zruší příznak pendingUpload
+const uploadEventToFirestore = (ev: CalendarEvent) => {
+  const payload: Record<string, any> = {};
+  for (const [k, v] of Object.entries(ev)) {
+    if (v !== undefined && k !== 'id' && k !== 'pendingUpload') payload[k] = v;
+  }
+  setDoc(doc(db, 'calendar_events', ev.id), payload, { merge: true })
+    .then(() => {
+      const list = getLocalCalendarEvents(ev.userId);
+      const idx = list.findIndex(e => e.id === ev.id);
+      if (idx !== -1 && list[idx].pendingUpload) {
+        const updated = { ...list[idx] };
+        delete updated.pendingUpload;
+        list[idx] = updated;
+        saveLocalCalendarEvents(ev.userId, list);
+      }
+    })
+    .catch(err => console.warn('Nahrání záznamu do Firestore selhalo:', err));
+};
+
 export const subscribeCalendarEvents = (userId: string, callback: (events: CalendarEvent[]) => void) => {
   // 1. Return immediately cached data
   let currentEvents = getLocalCalendarEvents(userId);
@@ -447,12 +506,27 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
   let unsubFirestore: (() => void) | null = null;
   try {
     const q = query(collection(db, 'calendar_events'), where('userId', '==', userId));
-    unsubFirestore = onSnapshot(q, (snapshot) => {
+    unsubFirestore = onSnapshot(q, { includeMetadataChanges: false }, (snapshot) => {
+      // Snapshot jen z lokální cache SDK (např. offline) nemusí odpovídat serveru –
+      // podle něj nic nemažeme ani nepřepisujeme.
+      if (snapshot.metadata.fromCache) return;
+
+      const pendingDeletes = getPendingDeletes(userId);
       const remoteEvents: CalendarEvent[] = [];
-      snapshot.forEach((doc) => {
-        remoteEvents.push({ id: doc.id, ...doc.data() } as CalendarEvent);
+      snapshot.forEach((d) => {
+        // Smazáno na tomto zařízení, ale mazání v databázi zatím neprošlo -> nezobrazovat a zkusit znovu
+        if (pendingDeletes.has(d.id)) {
+          retryDelete(userId, d.id);
+          return;
+        }
+        remoteEvents.push({ id: d.id, ...d.data() } as CalendarEvent);
       });
-      if (remoteEvents.length > 0) {
+      // Mazání, která už v databázi nejsou, můžeme zapomenout
+      for (const id of pendingDeletes) {
+        if (!snapshot.docs.some(d => d.id === id)) removePendingDelete(userId, id);
+      }
+
+      {
         // Merge remote with local so any freshly edited local attributes aren't regressed by stale Firestore reads
         const localList = getLocalCalendarEvents(userId);
         const localMap = new Map(localList.map(e => [e.id, e]));
@@ -475,14 +549,14 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
               finalEv = { ...rem, ...loc };
               // Lokální verze je novější -> zápis do Firestore se zřejmě nepovedl (offline), zkusíme ho znovu
               if (stamp(loc) > stamp(rem)) {
-                const retryPayload: Record<string, any> = {};
-                for (const [k, v] of Object.entries(loc)) {
-                  if (v !== undefined && k !== 'id') retryPayload[k] = v;
-                }
-                setDoc(doc(db, 'calendar_events', loc.id), retryPayload, { merge: true })
-                  .catch(err => console.warn('Opakovaný zápis do Firestore selhal:', err));
+                uploadEventToFirestore(loc);
               }
             }
+          }
+          // Záznam už v databázi je -> nahrání proběhlo
+          if (finalEv.pendingUpload) {
+            finalEv = { ...finalEv };
+            delete finalEv.pendingUpload;
           }
           
           const uniqueKey = `${finalEv.date}_${finalEv.title}_${finalEv.category}`;
@@ -492,12 +566,27 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
           }
         }
 
-        // Add any local events that are not yet in remote
+        // Lokální záznamy, které v databázi nejsou:
+        // - čekají na nahrání (vytvořeny offline) -> ponechat a zkusit nahrát znovu
+        // - jinak byly smazány na jiném zařízení -> odstranit i tady
+        const remoteIds = new Set(remoteEvents.map(r => r.id));
+        // Jednorázová migrace: záznamy ze starší verze aplikace neměly příznak pendingUpload,
+        // takže lokální záznamy, které v databázi chybí, napoprvé nahrajeme (raději než je smazat).
+        const migrationKey = `calendar_sync_v2_${userId}`;
+        let legacyMode = false;
+        try {
+          legacyMode = !localStorage.getItem(migrationKey);
+          if (legacyMode) localStorage.setItem(migrationKey, '1');
+        } catch {
+          // ignorovat
+        }
         for (const loc of localList) {
+          if (remoteIds.has(loc.id) || (!loc.pendingUpload && !legacyMode)) continue;
           const uniqueKey = `${loc.date}_${loc.title}_${loc.category}`;
-          if (!seenKeys.has(uniqueKey) && !remoteEvents.some(r => r.id === loc.id)) {
+          if (!seenKeys.has(uniqueKey)) {
             seenKeys.add(uniqueKey);
             merged.push(loc);
+            uploadEventToFirestore(loc);
           }
         }
 
@@ -537,7 +626,9 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
     recurringSeriesId: event.recurringSeriesId,
     isDone: event.isDone || false,
     createdAt: now,
-    updatedAt: now
+    updatedAt: now,
+    // dokud databáze záznam nepotvrdí, nesmí ho synchronizace považovat za smazaný jinde
+    pendingUpload: true
   };
 
   // 1. Save locally
@@ -546,28 +637,8 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
   saveLocalCalendarEvents(event.userId, localList);
   notifyCalendarChange(event.userId);
 
-  // 2. Best-effort Firestore sync
-  try {
-    const payload: Record<string, any> = {
-      userId: event.userId,
-      title: event.title,
-      date: event.date,
-      color: event.color || 'blue',
-      category: event.category || 'event',
-      isDone: event.isDone || false,
-      createdAt: now,
-      updatedAt: now
-    };
-    if (event.description) payload.description = event.description;
-    if (event.startTime) payload.startTime = event.startTime;
-    if (event.endTime) payload.endTime = event.endTime;
-    if (event.tutoring) payload.tutoring = event.tutoring;
-    if (event.recurringSeriesId) payload.recurringSeriesId = event.recurringSeriesId;
-
-    await setDoc(doc(db, 'calendar_events', eventId), payload);
-  } catch (err) {
-    console.warn("Firestore sync not available, stored locally:", err);
-  }
+  // 2. Best-effort Firestore sync (při neúspěchu se nahrání zopakuje při další synchronizaci)
+  uploadEventToFirestore(newEvent);
 
   return eventId;
 };
@@ -611,6 +682,7 @@ export const updateCalendarEvent = async (eventId: string, incoming: Partial<Cal
 
 export const deleteCalendarEvent = async (eventId: string) => {
   // 1. Delete locally
+  let ownerId: string | null = null;
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && key.startsWith('calendar_events_')) {
@@ -618,6 +690,9 @@ export const deleteCalendarEvent = async (eventId: string) => {
       const events = getLocalCalendarEvents(userId);
       const filtered = events.filter(e => e.id !== eventId);
       if (filtered.length !== events.length) {
+        ownerId = userId;
+        // Zapamatujeme si mazání, dokud ho databáze nepotvrdí (jinak by se záznam při synchronizaci vrátil)
+        addPendingDelete(userId, eventId);
         saveLocalCalendarEvents(userId, filtered);
         notifyCalendarChange(userId);
         break;
@@ -625,9 +700,10 @@ export const deleteCalendarEvent = async (eventId: string) => {
     }
   }
 
-  // 2. Best-effort Firestore delete
+  // 2. Best-effort Firestore delete (při neúspěchu se zopakuje při další synchronizaci)
   try {
     await deleteDoc(doc(db, 'calendar_events', eventId));
+    if (ownerId) removePendingDelete(ownerId, eventId);
   } catch (err) {
     console.warn("Firestore delete skipped, deleted locally:", err);
   }
@@ -803,7 +879,9 @@ export const ensureMondayLessonsForBlueStudent = async (userId: string) => {
         },
         recurringSeriesId: seriesId,
         isDone: false,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        // nahraje se do databáze při nejbližší synchronizaci
+        pendingUpload: true
       };
       allEvents.push(newEv);
       seqIdx++;

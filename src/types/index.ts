@@ -119,6 +119,7 @@ export interface CalendarEvent {
   isDone?: boolean;
   createdAt: string;
   updatedAt?: string; // ISO čas poslední ruční změny – při synchronizaci mezi zařízeními vyhrává novější verze
+  pendingUpload?: boolean; // jen lokálně: vytvořeno na tomto zařízení a ještě nepotvrzeno databází
 }
 
 export type SchoolEventItemType = 'exam' | 'oral_exam' | 'homework'; // písemka | zkoušení | domácí úkol
