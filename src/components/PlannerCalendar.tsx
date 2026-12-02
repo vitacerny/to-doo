@@ -29,7 +29,8 @@ import {
   getDay
 } from 'date-fns';
 import { cs } from 'date-fns/locale';
-import { 
+import {
+  Share2,
   ChevronLeft, 
   ChevronRight, 
   Plus, 
@@ -50,6 +51,7 @@ import {
 } from 'lucide-react';
 import { SchoolTimetable, getSchoolDayEndDetails } from './SchoolTimetable';
 import { fetchMultiDaySuplovani, getSuplovaniCacheAgeMinutes, SUPLOVANI_CHANGED_EVENT } from '../services/suplovaniService';
+import { shareCompensationOptions } from '../services/compensationShare';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -2367,6 +2369,34 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     <p className="text-[11px] text-slate-500">
                       Bloky zohledňují konec vaší školy (odpoledne) i limit knihovny (18:00) / kanclu (19:00). Vyberte blok a poté upřesníte čas.
                     </p>
+
+                    {availableBlocks.length > 0 && tut && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          // Délka náhrady = délka rušené hodiny (jinak 60 min)
+                          const origDuration = ev.startTime && ev.endTime
+                            ? toMin(ev.endTime) - toMin(ev.startTime)
+                            : 60;
+                          try {
+                            const msg = await shareCompensationOptions({
+                              subject: tut.subject,
+                              originalDate: new Date(ev.date + 'T12:00:00'),
+                              durationMin: origDuration > 0 ? origDuration : 60,
+                              blocks: availableBlocks
+                            });
+                            if (msg) alert(msg);
+                          } catch (err) {
+                            console.error(err);
+                            alert('Nepodařilo se vytvořit soubor s možnostmi.');
+                          }
+                        }}
+                        className="w-full flex items-center justify-center gap-2 p-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        Poslat možnosti studentovi (WhatsApp)
+                      </button>
+                    )}
 
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                       {availableBlocks.length > 0 ? (
