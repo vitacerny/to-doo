@@ -570,18 +570,10 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
         // - čekají na nahrání (vytvořeny offline) -> ponechat a zkusit nahrát znovu
         // - jinak byly smazány na jiném zařízení -> odstranit i tady
         const remoteIds = new Set(remoteEvents.map(r => r.id));
-        // Jednorázová migrace: záznamy ze starší verze aplikace neměly příznak pendingUpload,
-        // takže lokální záznamy, které v databázi chybí, napoprvé nahrajeme (raději než je smazat).
-        const migrationKey = `calendar_sync_v2_${userId}`;
-        let legacyMode = false;
-        try {
-          legacyMode = !localStorage.getItem(migrationKey);
-          if (legacyMode) localStorage.setItem(migrationKey, '1');
-        } catch {
-          // ignorovat
-        }
+        // (Dřívější jednorázová "migrace" nahrávala všechny lokální záznamy chybějící v databázi –
+        //  tím vracela hodiny zrušené na jiném zařízení. Odstraněno: nahráváme jen pendingUpload.)
         for (const loc of localList) {
-          if (remoteIds.has(loc.id) || (!loc.pendingUpload && !legacyMode)) continue;
+          if (remoteIds.has(loc.id) || !loc.pendingUpload) continue;
           const uniqueKey = `${loc.date}_${loc.title}_${loc.category}`;
           if (!seenKeys.has(uniqueKey)) {
             seenKeys.add(uniqueKey);
@@ -810,7 +802,9 @@ export const ensureMondayLessonsForBlueStudent = async (userId: string) => {
   for (let i = 0; i < allEvents.length; i++) {
     const ev = allEvents[i];
     const isBlue = ev.tutoring?.studentColor?.toLowerCase().includes('modr') || ev.title.toLowerCase().includes('modr');
-    if (ev.category === 'tutoring' && isBlue) {
+    // Náhradní hodiny mají vlastní čas – ty neměníme
+    const isCompensation = (ev.description || '').startsWith('Náhradní hodina');
+    if (ev.category === 'tutoring' && isBlue && !isCompensation) {
       const d = new Date(ev.date + 'T12:00:00');
       if (d.getDay() === 1) { // Pondělí
         if (ev.startTime !== '18:00' || ev.endTime !== '19:00' || ev.tutoring?.place !== 'office') {
@@ -830,65 +824,8 @@ export const ensureMondayLessonsForBlueStudent = async (userId: string) => {
     }
   }
 
-  // 2. Zkontrolujeme, zda existuje série pro modrého studenta na pondělky až do konce školního roku
-  const blueMondayEvents = allEvents.filter(ev => {
-    const isBlue = ev.tutoring?.studentColor?.toLowerCase().includes('modr') || ev.title.toLowerCase().includes('modr');
-    if (ev.category !== 'tutoring' || !isBlue) return false;
-    const d = new Date(ev.date + 'T12:00:00');
-    return d.getDay() === 1;
-  });
-
-  if (blueMondayEvents.length === 0) {
-    // Vytvoříme pondělní doučování pro studenta modrá od aktuálního týdne do konce školního roku (30. 6.)
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const endYear = (now.getMonth() + 1) >= 9 ? curYear + 1 : curYear;
-    const schoolYearEnd = new Date(endYear, 5, 30, 23, 59, 59);
-
-    // Najdeme nejbližší pondělí (pondělí v aktuálním týdnu)
-    const currentMon = new Date(now);
-    const day = currentMon.getDay();
-    const diff = (day === 0 ? -6 : 1 - day);
-    currentMon.setDate(currentMon.getDate() + diff);
-    currentMon.setHours(0, 0, 0, 0);
-
-    const seriesId = 'series_blue_monday_' + Date.now();
-    let iter = new Date(currentMon);
-    let seqIdx = 0;
-
-    while (iter <= schoolYearEnd) {
-      const dateStr = iter.toISOString().split('T')[0];
-      const newEv: CalendarEvent = {
-        id: 'cal_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-        userId,
-        title: 'Doučování M (modrá)',
-        date: dateStr,
-        startTime: '18:00',
-        endTime: '19:00',
-        color: 'blue',
-        category: 'tutoring',
-        tutoring: {
-          studentColor: 'modrá',
-          type: 'company',
-          place: 'office',
-          goal: 'continuous',
-          subject: 'M',
-          sequencePattern: ['M'],
-          sequenceIndex: seqIdx,
-          status: 'unprepared'
-        },
-        recurringSeriesId: seriesId,
-        isDone: false,
-        createdAt: new Date().toISOString(),
-        // nahraje se do databáze při nejbližší synchronizaci
-        pendingUpload: true
-      };
-      allEvents.push(newEv);
-      seqIdx++;
-      updated = true;
-      iter.setDate(iter.getDate() + 7);
-    }
-  }
+  // 2. (Odstraněno) Automatické vytváření pondělní série: na novém zařízení s prázdnou
+  //    lokální pamětí vytvářelo duplicitní sérii, která se pak nahrála do databáze.
 
   if (updated) {
     saveLocalCalendarEvents(userId, allEvents);

@@ -286,6 +286,84 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     return () => window.removeEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
   }, []);
 
+  // Detekce hodin, které se vrátily po zrušení/nahrazení (chyba synchronizace) nebo jsou zdvojené
+  const [showStaleList, setShowStaleList] = useState(false);
+  const staleEventCandidates = useMemo(() => {
+    const norm = (s?: string) => (s || '').trim().toLowerCase();
+    const isComp = (e: CalendarEvent) => (e.description || '').startsWith('Náhradní hodina za');
+    const tutoring = events.filter(e => e.category === 'tutoring');
+    const result: { ev: CalendarEvent; reason: string }[] = [];
+    const flagged = new Set<string>();
+    const flag = (ev: CalendarEvent, reason: string) => {
+      if (!flagged.has(ev.id)) {
+        flagged.add(ev.id);
+        result.push({ ev, reason });
+      }
+    };
+
+    // a) Původní hodina, ke které existuje náhradní hodina ("Náhradní hodina za d. M. yyyy")
+    for (const comp of tutoring.filter(isComp)) {
+      const student = norm(comp.tutoring?.studentColor);
+      for (const orig of tutoring) {
+        if (orig.id === comp.id || isComp(orig) || norm(orig.tutoring?.studentColor) !== student) continue;
+        const label = `Náhradní hodina za ${format(new Date(orig.date + 'T12:00:00'), 'd. M. yyyy')}`;
+        if (comp.description === label) flag(orig, `nahrazeno ${format(new Date(comp.date + 'T12:00:00'), 'd. M.')}`);
+      }
+    }
+
+    // b) Hodina zrušená s "Nahradit později", která v kalendáři pořád je
+    for (const pc of pendingCompensations) {
+      for (const orig of tutoring) {
+        if (!isComp(orig) && orig.date === pc.originalDate && norm(orig.tutoring?.studentColor) === norm(pc.studentColor)) {
+          flag(orig, 'zrušeno, čeká na náhradu');
+        }
+      }
+    }
+
+    // c) Duplicity: stejný student/název, den a čas – ponecháme naposledy upravenou
+    const groups = new Map<string, CalendarEvent[]>();
+    for (const e of events) {
+      const who = e.category === 'tutoring' ? norm(e.tutoring?.studentColor) : norm(e.title);
+      const key = `${e.category}|${who}|${e.date}|${e.startTime || ''}`;
+      groups.set(key, [...(groups.get(key) || []), e]);
+    }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const sorted = [...list].sort((x, y) => (y.updatedAt || y.createdAt || '').localeCompare(x.updatedAt || x.createdAt || ''));
+      sorted.slice(1).forEach(e => flag(e, 'duplicita'));
+    }
+
+    // d) Automaticky vytvořená pondělní série, která kvůli chybě s časovým pásmem padla na neděli
+    for (const e of tutoring) {
+      if ((e.recurringSeriesId || '').startsWith('series_blue_monday_') && getDay(new Date(e.date + 'T12:00:00')) === 0) {
+        flag(e, 'chybná automatická série (neděle)');
+      }
+    }
+
+    return result.sort((x, y) => x.ev.date.localeCompare(y.ev.date) || (x.ev.startTime || '').localeCompare(y.ev.startTime || ''));
+  }, [events, pendingCompensations]);
+
+  const handleDeleteStaleEvents = async () => {
+    if (!window.confirm(`Opravdu smazat ${staleEventCandidates.length} hodin? Smaže se na všech zařízeních.`)) return;
+    const toRebalance = new Map<string, { seriesId?: string; studentColor?: string }>();
+    for (const { ev } of staleEventCandidates) {
+      await deleteCalendarEvent(ev.id);
+      if (ev.category === 'tutoring') {
+        toRebalance.set(`${ev.recurringSeriesId}|${ev.tutoring?.studentColor}`, {
+          seriesId: ev.recurringSeriesId,
+          studentColor: ev.tutoring?.studentColor
+        });
+      }
+    }
+    // Po odstranění přerovnáme střídání předmětů u dotčených studentů
+    if (currentUser) {
+      for (const param of toRebalance.values()) {
+        await rebalanceTutoringSeries(param, currentUser.uid);
+      }
+    }
+    setShowStaleList(false);
+  };
+
   // Postupné otevírání dialogu zrušení pro hodiny kolidující s blokem "Nemůžu".
   // Jakmile se dialog zavře (zrušeno / nahrazeno / ponecháno), otevře se další hodina ve frontě.
   useEffect(() => {
@@ -1382,6 +1460,49 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           </button>
         </div>
       </div>
+
+      {/* ÚKLID: hodiny, které už byly zrušené/nahrazené, ale vrátily se (chyba synchronizace) */}
+      {staleEventCandidates.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-rose-900 text-sm">
+              <div className="font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                Nalezeno {staleEventCandidates.length} pravděpodobně zrušených nebo zdvojených hodin
+              </div>
+              <p className="text-xs text-rose-800/80 mt-1">
+                Jde o hodiny, které už byly nahrazené (existuje k nim náhradní hodina), zrušené s náhradou později, nebo duplicity.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowStaleList(v => !v)}
+              className="shrink-0 px-3 py-1.5 text-xs font-bold text-rose-700 bg-white border border-rose-200 rounded-xl hover:bg-rose-100 transition cursor-pointer"
+            >
+              {showStaleList ? 'Skrýt' : 'Zobrazit'}
+            </button>
+          </div>
+          {showStaleList && (
+            <div className="space-y-2">
+              <ul className="space-y-1 max-h-60 overflow-y-auto">
+                {staleEventCandidates.map(({ ev, reason }) => (
+                  <li key={ev.id} className="text-xs bg-white border border-rose-100 rounded-xl px-3 py-1.5 flex flex-wrap gap-x-2">
+                    <strong>{format(new Date(ev.date + 'T12:00:00'), 'EEEE d. M.', { locale: cs })}</strong>
+                    <span>{ev.startTime}–{ev.endTime}</span>
+                    <span className="font-semibold">{ev.title}</span>
+                    <span className="text-rose-700/80">({reason})</span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                onClick={handleDeleteStaleEvents}
+                className="w-full px-3 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition cursor-pointer"
+              >
+                Smazat těchto {staleEventCandidates.length} hodin
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* LIŠTA CHYBĚJÍCÍCH HODIN K NAHRAZENÍ (pokud uživatel zvolil Nahradit později) */}
       {pendingCompensations.length > 0 && (
