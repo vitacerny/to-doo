@@ -36,6 +36,16 @@ export const App: React.FC = () => {
 
   const handleTogglePush = async () => {
     if (!currentUser || pushBusy) return;
+    if (pushStatus === 'needs-install') {
+      alert(
+        'Na iPhonu fungují oznámení jen v aplikaci přidané na plochu:\n\n' +
+        '1. V Safari klepněte na tlačítko Sdílet (čtverec se šipkou).\n' +
+        '2. Zvolte „Přidat na plochu“.\n' +
+        '3. Otevřete aplikaci ikonou z plochy a klepněte znovu na zvoneček.\n\n' +
+        '(Vyžaduje iOS 16.4 nebo novější.)'
+      );
+      return;
+    }
     if (pushStatus === 'denied') {
       alert('Oznámení jsou pro tuto aplikaci zablokovaná. Povolte je v nastavení prohlížeče / aplikace v telefonu.');
       return;

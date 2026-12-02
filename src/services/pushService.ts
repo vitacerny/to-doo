@@ -8,7 +8,18 @@ import { db } from '../firebase';
 export const VAPID_PUBLIC_KEY =
   'BFSky3FNS5_0bcxsHqVaJdYuSOHfgQ3pL0WbFgiSpG2hthg5t3cTD8zreATcUyBsnpSG9AoPNKWRdTt1lwLI7nc';
 
-export type PushStatus = 'unsupported' | 'denied' | 'enabled' | 'disabled';
+// 'needs-install' = iPhone/iPad v Safari: oznámení fungují jen po přidání aplikace na plochu (iOS 16.4+)
+export type PushStatus = 'unsupported' | 'needs-install' | 'denied' | 'enabled' | 'disabled';
+
+const isIos = (): boolean =>
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)); // iPadOS se hlásí jako Mac
+
+const isStandalone = (): boolean =>
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
 const urlBase64ToUint8Array = (base64: string): Uint8Array => {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -33,6 +44,8 @@ export const isPushSupported = (): boolean =>
   'Notification' in window;
 
 export const getPushStatus = async (): Promise<PushStatus> => {
+  // Na iOS je PushManager dostupný až v aplikaci spuštěné z plochy
+  if (isIos() && !isStandalone()) return 'needs-install';
   if (!isPushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
   const reg = await navigator.serviceWorker.getRegistration();
