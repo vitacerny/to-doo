@@ -345,8 +345,9 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
   const directBakalariUrl = 'https://ghb.bakalari.cz/next/zmeny.aspx';
   const urlsToTry = [
     '/api-suplovani', // 1. Vite lokální proxy (plně funkční při `npm run dev`)
-    directBakalariUrl, // 2. Přímý fetch (pokud není blokován CORS)
-    `https://corsproxy.io/?url=${encodeURIComponent(directBakalariUrl)}`, // 3. Veřejné proxy
+    '/api/suplovani', // 2. Vercel serverless proxy (produkce, podporuje i POST pro další dny)
+    directBakalariUrl, // 3. Přímý fetch (pokud není blokován CORS)
+    `https://corsproxy.io/?url=${encodeURIComponent(directBakalariUrl)}`, // 4. Veřejné proxy
     `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(directBakalariUrl)}`
   ];
 

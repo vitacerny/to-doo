@@ -1,0 +1,48 @@
+name: Oznámení (push)
+
+on:
+  # Ruční spuštění: Actions -> "Oznámení (push)" -> Run workflow
+  workflow_dispatch:
+    inputs:
+      test_message:
+        description: 'Text testovacího oznámení (prázdné = vyhodnotit pravidla)'
+        required: false
+        default: 'Testovací oznámení z TaskFlow funguje 🎉'
+  # Pravidelná kontrola – zapne se, až budou v scripts/notification-rules.mjs pravidla.
+  # GitHub spouští cron v UTC a s možným zpožděním několika minut.
+  # schedule:
+  #   - cron: '*/10 * * * *'
+
+concurrency:
+  group: push-notifications
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalace závislostí skriptu
+        working-directory: scripts
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund firebase-admin@12 web-push@3
+
+      - name: Odeslání oznámení
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          TEST_MESSAGE: ${{ github.event.inputs.test_message }}
+        run: |
+          if [ -n "$TEST_MESSAGE" ]; then
+            node send-push.mjs --test "$TEST_MESSAGE"
+          else
+            node send-push.mjs
+          fi

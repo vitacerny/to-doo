@@ -13,7 +13,8 @@ import {
   subscribeChristmasGifts,
   subscribeCalendarEvents
 } from './services/firestoreService';
-import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon } from 'lucide-react';
+import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bell, BellOff } from 'lucide-react';
+import { getPushStatus, enablePush, disablePush, PushStatus } from './services/pushService';
 
 export const App: React.FC = () => {
   const { currentUser, userProfile, logout } = useAuth();
@@ -25,6 +26,32 @@ export const App: React.FC = () => {
   const [christmasGifts, setChristmasGifts] = useState<ChristmasGift[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [allProjectTasks, setAllProjectTasks] = useState<Task[]>([]);
+
+  // Push oznámení (zvoneček v hlavičce)
+  const [pushStatus, setPushStatus] = useState<PushStatus>('unsupported');
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    getPushStatus().then(setPushStatus).catch(() => setPushStatus('unsupported'));
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (!currentUser || pushBusy) return;
+    if (pushStatus === 'denied') {
+      alert('Oznámení jsou pro tuto aplikaci zablokovaná. Povolte je v nastavení prohlížeče / aplikace v telefonu.');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const next = pushStatus === 'enabled' ? await disablePush() : await enablePush(currentUser.uid);
+      setPushStatus(next);
+      if (next === 'enabled') alert('Oznámení jsou zapnutá pro toto zařízení.');
+    } catch (err) {
+      console.error(err);
+      alert('Oznámení se nepodařilo nastavit: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   // Subscribe to all projects
   useEffect(() => {
@@ -204,6 +231,21 @@ export const App: React.FC = () => {
                 {userProfile?.displayName || userProfile?.email}
               </span>
             </div>
+
+            {pushStatus !== 'unsupported' && (
+              <button
+                onClick={handleTogglePush}
+                disabled={pushBusy}
+                title={pushStatus === 'enabled' ? 'Oznámení zapnutá (kliknutím vypnete)' : 'Zapnout oznámení na tomto zařízení'}
+                className={`p-2 rounded-xl transition cursor-pointer disabled:opacity-50 ${
+                  pushStatus === 'enabled'
+                    ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                    : 'text-slate-400 hover:text-blue-600 hover:bg-blue-50'
+                }`}
+              >
+                {pushStatus === 'enabled' ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+              </button>
+            )}
 
             <button
               onClick={logout}

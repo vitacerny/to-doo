@@ -51,7 +51,11 @@ export default defineConfig({
         ]
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,txt}']
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,txt}'],
+        // Příjem push oznámení (public/push-sw.js)
+        importScripts: ['push-sw.js'],
+        // Serverové funkce Vercelu (/api/...) nesmí obsloužit SPA fallback service workeru
+        navigateFallbackDenylist: [/^\/api\//]
       }
     })
   ],
