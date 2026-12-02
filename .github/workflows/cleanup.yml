@@ -1,0 +1,44 @@
+name: Úklid kalendáře
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Co udělat'
+        type: choice
+        options:
+          - vypsat
+          - smazat
+        default: vypsat
+      hours:
+        description: 'Hledat dokumenty znovu nahrané za posledních N hodin'
+        default: '72'
+      min_gap_hours:
+        description: 'Min. rozdíl mezi původním vytvořením a znovunahráním (hodiny)'
+        default: '12'
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalace závislostí skriptu
+        working-directory: scripts
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund firebase-admin@12
+
+      - name: Úklid
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          FLAG=""
+          if [ "${{ github.event.inputs.action }}" = "smazat" ]; then FLAG="--delete"; fi
+          node cleanup-resurrected.mjs --hours "${{ github.event.inputs.hours }}" --min-gap-hours "${{ github.event.inputs.min_gap_hours }}" $FLAG
