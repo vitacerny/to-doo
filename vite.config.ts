@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  // Verze aplikace (zkrácený commit z Vercelu) – zobrazuje se v patičce, aby šlo poznat, zda mobil běží na nejnovější verzi
+  define: {
+    __APP_VERSION__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || 'dev').slice(0, 7))
+  },
   server: {
     watch: {
       usePolling: true,

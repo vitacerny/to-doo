@@ -292,6 +292,10 @@ export const App: React.FC = () => {
           />
         )}
       </main>
+
+      <footer className="text-center text-[10px] text-slate-400 py-3">
+        verze {__APP_VERSION__}
+      </footer>
     </div>
   );
 };
