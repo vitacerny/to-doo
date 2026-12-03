@@ -2043,13 +2043,14 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                 <div
                   key={ev.id}
                   onClick={(e) => handleOpenDetailModal(ev, e)}
-                  className={`flex items-start justify-between p-4 rounded-xl border transition cursor-pointer ${
-                    ev.isDone 
-                      ? 'bg-slate-50 border-slate-200 text-slate-400' 
+                  className={`flex items-start justify-between gap-3 p-3 sm:p-4 rounded-xl border transition cursor-pointer ${
+                    ev.isDone
+                      ? 'bg-slate-50 border-slate-200 text-slate-400'
                       : `${colorCfg.lightBg} ${colorCfg.border} text-slate-800`
                   }`}
                 >
-                  <div className="flex items-start gap-3.5">
+                  {/* min-w-0: obsah se smí zúžit a text se zalomí místo přetečení z karty */}
+                  <div className="flex items-start gap-2.5 sm:gap-3.5 min-w-0 flex-1">
                     <button
                       onClick={(e) => handleToggleDone(ev, e)}
                       className="mt-0.5 hover:opacity-80 transition cursor-pointer"
@@ -2061,9 +2062,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       )}
                     </button>
 
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className={`text-base font-bold ${ev.isDone ? 'line-through' : 'text-slate-900'}`}>
+                        <h4 className={`text-base font-bold break-words min-w-0 ${ev.isDone ? 'line-through' : 'text-slate-900'}`}>
                           {ev.title}
                         </h4>
                         
@@ -2102,23 +2103,23 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       </div>
 
                       {ev.description && (
-                        <p className="text-xs text-slate-600 max-w-xl leading-relaxed">
+                        <p className="text-xs text-slate-600 max-w-xl leading-relaxed break-words [overflow-wrap:anywhere]">
                           {ev.description}
                         </p>
                       )}
 
-                      {/* Zobrazení přípravy na hodinu */}
+                      {/* Zobrazení přípravy na hodinu (na mobilu popisek nad textem, text se zalamuje) */}
                       {tut && (
-                        <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs">
+                        <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs min-w-0">
                           {tut.preparedNote ? (
-                            <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 flex items-start gap-2">
+                            <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900 flex flex-col sm:flex-row sm:items-start gap-0.5 sm:gap-2 min-w-0">
                               <span className="font-bold shrink-0 text-emerald-800">✅ Co mám připraveno:</span>
-                              <span className="whitespace-pre-wrap">{tut.preparedNote}</span>
+                              <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">{tut.preparedNote}</span>
                             </div>
                           ) : (tut.status === 'unprepared' && tut.targetPreparationNote) ? (
-                            <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-start gap-2">
+                            <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex flex-col sm:flex-row sm:items-start gap-0.5 sm:gap-2 min-w-0">
                               <span className="font-bold shrink-0 text-slate-600">📝 Co si chci připravit:</span>
-                              <span className="whitespace-pre-wrap">{tut.targetPreparationNote}</span>
+                              <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">{tut.targetPreparationNote}</span>
                             </div>
                           ) : null}
 
@@ -2357,14 +2358,14 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     {tut.preparedNote && (
                       <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
                         <span className="font-bold text-emerald-800 block">✅ Co mám připraveno:</span>
-                        <p className="whitespace-pre-wrap">{tut.preparedNote}</p>
+                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{tut.preparedNote}</p>
                       </div>
                     )}
 
                     {tut.status === 'unprepared' && tut.targetPreparationNote && (
                       <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
                         <span className="font-bold text-slate-600 block">📝 Co si chci připravit:</span>
-                        <p className="whitespace-pre-wrap">{tut.targetPreparationNote}</p>
+                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{tut.targetPreparationNote}</p>
                       </div>
                     )}
                   </div>
