@@ -8,7 +8,8 @@
 // Ranní souhrn:
 //   červeně: dnešní písemky s učením Doma, které ještě nejsou naučené; nepřipravená dnešní doučování
 //   žlutě:   dnešní písemky s učením V autobuse / ve škole
-//   zeleně:  naučené dnešní písemky (Naučeno / Není potřeba / odškrtnuté), připravená doučování, jiné události
+//   (zelené – naučené písemky, připravená doučování, jiné události – se počítají, ale do ranního
+//    souhrnu se nedávají; patří do některého z dalších souhrnů)
 
 import { db, sendToUser, pragueNow } from './push-lib.mjs';
 
@@ -106,14 +107,15 @@ for (const userId of users) {
     continue;
   }
 
-  const items = buildMorning(byUser.get(userId) || { cal: [], school: [] });
+  // Zelené položky (hotové / není potřeba / ostatní události) do ranního souhrnu nepatří – budou v dalším souhrnu
+  const items = buildMorning(byUser.get(userId) || { cal: [], school: [] }).filter(i => i.level !== 'green');
   items.sort((a, b) => order[a.level] - order[b.level]);
   await ref.set({ userId, date: today, type: 'morning', items, createdAt: new Date().toISOString() });
   created++;
 
   const lines = items.slice(0, 6).map(i => `${dot[i.level]} ${i.time ? i.time + ' ' : ''}${i.text}`);
   if (items.length > 6) lines.push(`… a ${items.length - 6} dalších`);
-  const body = lines.length ? lines.join('\n') : 'Dnes nic naplánovaného 🙂';
+  const body = lines.length ? lines.join('\n') : 'Dnes nic, co by hořelo 🙂';
   const sent = await sendToUser(userId, {
     title: `Ranní souhrn – ${dayLabel}`,
     body,
