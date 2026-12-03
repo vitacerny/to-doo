@@ -1767,9 +1767,92 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         </div>
       )}
 
-      {/* WEEK VIEW */}
+      {/* WEEK VIEW – MOBIL: dny pod sebou, kompaktní kartičky (čas, stav, předmět, student, místo) */}
       {viewMode === 'week' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="sm:hidden bg-white rounded-2xl border border-slate-200/80 shadow-sm divide-y divide-slate-100">
+          {weekDays.map((day) => {
+            const dateStr = format(day, 'yyyy-MM-dd');
+            const dayEvs = eventsByDate.get(dateStr) || [];
+            const dayTasksList = tasksByDate.get(dateStr) || [];
+            const isTodayDate = isSameDay(day, new Date());
+            const isWeekend = getDay(day) === 0 || getDay(day) === 6;
+
+            return (
+              <div key={dateStr} className={`p-3 ${isTodayDate ? 'bg-indigo-50/40' : ''}`}>
+                <div className="flex items-center justify-between mb-1.5">
+                  <div className={`text-xs font-extrabold uppercase tracking-wide ${isTodayDate ? 'text-indigo-700' : isWeekend ? 'text-rose-600' : 'text-slate-600'}`}>
+                    {format(day, 'EEEE d. M.', { locale: cs })}
+                  </div>
+                  <button
+                    onClick={() => handleOpenNewModal(dateStr)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                    title="Přidat na tento den"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {dayEvs.length === 0 && dayTasksList.length === 0 ? (
+                  <div className="text-[11px] text-slate-300">—</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {dayTasksList.map(({ task }) => (
+                      <div key={`wm_task_${task.id}`} className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 truncate">
+                        {task.title}
+                      </div>
+                    ))}
+
+                    {dayEvs.map((ev) => {
+                      const colorCfg = COLOR_CLASSES[ev.color] || COLOR_CLASSES.rose;
+                      const tut = ev.tutoring;
+                      const statusCfg = tut?.status ? TUTORING_STATUS_CONFIG[tut.status] : null;
+
+                      return (
+                        <div
+                          key={`wm_${ev.id}`}
+                          onClick={(e) => handleOpenDetailModal(ev, e)}
+                          className={`px-2.5 py-2 rounded-xl border text-xs cursor-pointer ${
+                            ev.isDone
+                              ? 'bg-slate-100 border-slate-200 text-slate-400 line-through'
+                              : `${colorCfg.lightBg} ${colorCfg.border} ${colorCfg.text}`
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[11px] shrink-0">
+                              {ev.startTime ? `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}` : 'Celý den'}
+                            </span>
+                            {statusCfg && (
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border truncate ${statusCfg.badgeClass}`}>
+                                {statusCfg.label}
+                              </span>
+                            )}
+                          </div>
+                          {tut ? (
+                            <div className="flex items-center justify-between gap-2 mt-0.5">
+                              <span className="font-extrabold truncate">
+                                {tut.subject} • {tut.studentColor}
+                              </span>
+                              <span className="text-[10px] opacity-80 shrink-0">
+                                {tut.place === 'library' ? 'Knihovna' : 'Kancl'}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="font-bold truncate mt-0.5">{ev.title}</div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* WEEK VIEW – POČÍTAČ/TABLET: 7 sloupců */}
+      {viewMode === 'week' && (
+        <div className="hidden sm:block bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-slate-600 text-xs font-bold uppercase tracking-wider py-2.5 text-center">
             {weekDays.map((d) => {
               const isTodayDate = isSameDay(d, new Date());
