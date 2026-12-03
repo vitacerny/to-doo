@@ -874,6 +874,16 @@ export const SchoolTimetable: React.FC = () => {
                                       {ev.studyIntensity === 'home' && '🏠 Doma'}
                                     </span>
                                   )}
+                                  {ev.type === 'exam' && (ev.studyIntensity === 'home' || ev.studyIntensity === 'commute_school') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateSchoolEvent(ev.id, { studyIntensity: 'none' }, userId)}
+                                      className="px-1.5 py-0.2 rounded text-[10px] font-bold border border-emerald-300 text-emerald-700 bg-white hover:bg-emerald-50 transition cursor-pointer inline-flex items-center gap-0.5"
+                                      title="Mám naučeno – přeštítkovat na „Není potřeba se učit“"
+                                    >
+                                      <Check className="w-3 h-3 stroke-[3]" /> Naučeno
+                                    </button>
+                                  )}
                                   <span className={`font-bold text-slate-900 text-xs break-words ${ev.isDone ? 'line-through text-slate-500' : ''}`}>
                                     {ev.title}
                                   </span>
