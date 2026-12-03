@@ -138,6 +138,27 @@ export interface SchoolLessonEvent {
   note?: string; // Doplňující poznámka
   isDone?: boolean; // Splněno / naučeno / odevzdáno
   createdAt: string;
+  updatedAt?: string; // poslední změna – novější verze vyhrává při synchronizaci
+  pendingUpload?: boolean; // jen lokálně: ještě nepotvrzeno databází
+}
+
+export type SummaryLevel = 'red' | 'yellow' | 'green';
+
+export interface SummaryItem {
+  level: SummaryLevel;
+  kind: 'exam' | 'tutoring' | 'event';
+  time?: string;
+  text: string;
+}
+
+// Souhrn dne (ranní / hlavní / odpolední) – připravuje GitHub Action, kolekce daily_summaries
+export interface DailySummary {
+  id: string;
+  userId: string;
+  date: string; // YYYY-MM-DD
+  type: 'morning' | 'main' | 'afternoon';
+  items: SummaryItem[];
+  createdAt: string;
 }
 
 

@@ -13,7 +13,7 @@ import {
   arrayRemove
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent } from '../types';
+import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent, DailySummary } from '../types';
 
 // PROJECTS
 export const subscribeProjects = (callback: (projects: Project[]) => void) => {
@@ -888,9 +888,72 @@ const notifySchoolEventsChange = (userId: string) => {
   window.dispatchEvent(new CustomEvent(`school_events_changed_${userId}`));
 };
 
+// ---------- Synchronizace písemek / DÚ s Firestore (kolekce school_events) ----------
+// Dřív byly jen v localStorage; v databázi jsou kvůli ranním souhrnům (počítá je GitHub Action)
+// a kvůli shodě mezi zařízeními. Princip stejný jako u kalendáře: novější updatedAt vyhrává,
+// pendingUpload = ještě nepotvrzeno databází, smazání čeká v seznamu pending deletes.
+const SCHOOL_COLLECTION = 'school_events';
+const getSchoolPendingDeletesKey = (userId: string) => `school_pending_deletes_${userId}`;
+const getSchoolMigratedKey = (userId: string) => `school_events_synced_v1_${userId}`;
+
+const getSchoolPendingDeletes = (userId: string): Set<string> => {
+  try {
+    const raw = localStorage.getItem(getSchoolPendingDeletesKey(userId));
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const saveSchoolPendingDeletes = (userId: string, ids: Set<string>) => {
+  try {
+    localStorage.setItem(getSchoolPendingDeletesKey(userId), JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignorovat
+  }
+};
+
+const deleteSchoolEventRemote = (userId: string, id: string) => {
+  deleteDoc(doc(db, SCHOOL_COLLECTION, id))
+    .then(() => {
+      const ids = getSchoolPendingDeletes(userId);
+      if (ids.delete(id)) saveSchoolPendingDeletes(userId, ids);
+    })
+    .catch(err => console.warn('Smazání písemky ve Firestore selhalo:', err));
+};
+
+const uploadSchoolEvent = (ev: SchoolLessonEvent) => {
+  const payload: Record<string, any> = {};
+  for (const [k, v] of Object.entries(ev)) {
+    if (v !== undefined && k !== 'id' && k !== 'pendingUpload') payload[k] = v;
+  }
+  setDoc(doc(db, SCHOOL_COLLECTION, ev.id), payload, { merge: true })
+    .then(() => {
+      const list = getLocalSchoolEvents(ev.userId);
+      const idx = list.findIndex(e => e.id === ev.id);
+      if (idx !== -1 && list[idx].pendingUpload) {
+        const updated = { ...list[idx] };
+        delete updated.pendingUpload;
+        list[idx] = updated;
+        saveLocalSchoolEvents(ev.userId, list);
+      }
+    })
+    .catch(err => console.warn('Nahrání písemky do Firestore selhalo:', err));
+};
+
 export const subscribeSchoolEvents = (userId: string, callback: (events: SchoolLessonEvent[]) => void) => {
-  const current = getLocalSchoolEvents(userId);
-  callback(current);
+  // Jednorázově: záznamy vytvořené před zavedením synchronizace označit k nahrání
+  try {
+    if (!localStorage.getItem(getSchoolMigratedKey(userId))) {
+      const list = getLocalSchoolEvents(userId).map(e => ({ ...e, pendingUpload: true }));
+      saveLocalSchoolEvents(userId, list);
+      localStorage.setItem(getSchoolMigratedKey(userId), new Date().toISOString());
+    }
+  } catch {
+    // ignorovat
+  }
+
+  callback(getLocalSchoolEvents(userId));
 
   const handler = () => {
     callback(getLocalSchoolEvents(userId));
@@ -899,24 +962,80 @@ export const subscribeSchoolEvents = (userId: string, callback: (events: SchoolL
   window.addEventListener(`school_events_changed_${userId}`, handler);
   window.addEventListener('storage', handler);
 
+  let unsubFirestore: (() => void) | null = null;
+  try {
+    const q = query(collection(db, SCHOOL_COLLECTION), where('userId', '==', userId));
+    unsubFirestore = onSnapshot(q, (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
+      const pendingDeletes = getSchoolPendingDeletes(userId);
+      const remote: SchoolLessonEvent[] = [];
+      snapshot.forEach((d) => {
+        if (pendingDeletes.has(d.id)) {
+          deleteSchoolEventRemote(userId, d.id);
+          return;
+        }
+        remote.push({ id: d.id, ...d.data() } as SchoolLessonEvent);
+      });
+      for (const id of Array.from(pendingDeletes)) {
+        if (!snapshot.docs.some(d => d.id === id)) pendingDeletes.delete(id);
+      }
+      saveSchoolPendingDeletes(userId, pendingDeletes);
+
+      const localList = getLocalSchoolEvents(userId);
+      const localMap = new Map(localList.map(e => [e.id, e]));
+      const stamp = (e: SchoolLessonEvent) => e.updatedAt || e.createdAt || '';
+      const merged: SchoolLessonEvent[] = [];
+      for (const rem of remote) {
+        const loc = localMap.get(rem.id);
+        let finalEv: SchoolLessonEvent = rem;
+        if (loc && stamp(loc) > stamp(rem)) {
+          finalEv = { ...rem, ...loc };
+          uploadSchoolEvent(loc);
+        }
+        if (finalEv.pendingUpload) {
+          finalEv = { ...finalEv };
+          delete finalEv.pendingUpload;
+        }
+        merged.push(finalEv);
+      }
+      const remoteIds = new Set(remote.map(r => r.id));
+      for (const loc of localList) {
+        if (remoteIds.has(loc.id) || !loc.pendingUpload) continue; // jinak smazáno na jiném zařízení
+        merged.push(loc);
+        uploadSchoolEvent(loc);
+      }
+      saveLocalSchoolEvents(userId, merged);
+      callback(merged);
+    }, (err) => {
+      console.warn('Synchronizace písemek s Firestore selhala:', err);
+    });
+  } catch {
+    // offline / bez Firestore – zůstávají lokální data
+  }
+
   return () => {
     window.removeEventListener(`school_events_changed_${userId}`, handler);
     window.removeEventListener('storage', handler);
+    if (unsubFirestore) unsubFirestore();
   };
 };
 
 export const createSchoolEvent = async (data: Omit<SchoolLessonEvent, 'id' | 'createdAt'>, userId: string): Promise<string> => {
   const id = 'school_ev_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+  const now = new Date().toISOString();
   const newEv: SchoolLessonEvent = {
     ...data,
     id,
-    createdAt: new Date().toISOString()
+    createdAt: now,
+    updatedAt: now,
+    pendingUpload: true
   };
 
   const list = getLocalSchoolEvents(userId);
   list.push(newEv);
   saveLocalSchoolEvents(userId, list);
   notifySchoolEventsChange(userId);
+  uploadSchoolEvent(newEv);
   return id;
 };
 
@@ -924,16 +1043,38 @@ export const updateSchoolEvent = async (id: string, updates: Partial<SchoolLesso
   const list = getLocalSchoolEvents(userId);
   const idx = list.findIndex(e => e.id === id);
   if (idx !== -1) {
-    list[idx] = { ...list[idx], ...updates };
+    list[idx] = { ...list[idx], ...updates, updatedAt: new Date().toISOString() };
     saveLocalSchoolEvents(userId, list);
     notifySchoolEventsChange(userId);
+    uploadSchoolEvent(list[idx]);
   }
 };
 
 export const deleteSchoolEvent = async (id: string, userId: string): Promise<void> => {
   const list = getLocalSchoolEvents(userId);
-  const filtered = list.filter(e => e.id !== id);
-  saveLocalSchoolEvents(userId, filtered);
+  saveLocalSchoolEvents(userId, list.filter(e => e.id !== id));
   notifySchoolEventsChange(userId);
+  const ids = getSchoolPendingDeletes(userId);
+  ids.add(id);
+  saveSchoolPendingDeletes(userId, ids);
+  deleteSchoolEventRemote(userId, id);
+};
+
+// ---------- Souhrny dne (připravuje GitHub Action, jen čtení) ----------
+export const subscribeDailySummaries = (userId: string, callback: (items: DailySummary[]) => void) => {
+  try {
+    const q = query(collection(db, 'daily_summaries'), where('userId', '==', userId));
+    return onSnapshot(q, (snapshot) => {
+      const list: DailySummary[] = [];
+      snapshot.forEach(d => list.push({ id: d.id, ...d.data() } as DailySummary));
+      callback(list);
+    }, (err) => {
+      console.warn('Načtení souhrnů selhalo:', err);
+      callback([]);
+    });
+  } catch {
+    callback([]);
+    return () => {};
+  }
 };
 

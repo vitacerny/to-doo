@@ -1,0 +1,47 @@
+name: Souhrny dne
+
+on:
+  # Ranní souhrn v 6:30 pražského času, Po–So.
+  # GitHub cron běží v UTC: 4:30 UTC = 6:30 letního času, 5:30 UTC = 6:30 zimního času.
+  # Skript sám pozná, který běh je ten správný, a pošle souhrn jen jednou denně.
+  schedule:
+    - cron: '30 4 * * 1-6'
+    - cron: '30 5 * * 1-6'
+  # Ruční spuštění (test): Actions -> "Souhrny dne" -> Run workflow
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Vytvořit a poslat hned (i mimo 6:30 a i když už dnes byl)'
+        type: boolean
+        default: true
+
+concurrency:
+  group: daily-summaries
+  cancel-in-progress: false
+
+jobs:
+  morning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalace závislostí skriptu
+        working-directory: scripts
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund firebase-admin@12 web-push@3
+
+      - name: Ranní souhrn
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          FLAG=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then FLAG="--force"; fi
+          node daily-summary.mjs --type morning $FLAG

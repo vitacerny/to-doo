@@ -47,9 +47,11 @@ import {
   AlertCircle,
   AlertTriangle,
   RotateCcw,
-  BookOpen
+  BookOpen,
+  ListChecks
 } from 'lucide-react';
 import { SchoolTimetable, getSchoolDayEndDetails } from './SchoolTimetable';
+import { DailySummaries } from './DailySummaries';
 import { fetchMultiDaySuplovani, getSuplovaniCacheAgeMinutes, SUPLOVANI_CHANGED_EVENT } from '../services/suplovaniService';
 import { shareCompensationOptions } from '../services/compensationShare';
 
@@ -193,7 +195,10 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
 export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects }) => {
   const { currentUser } = useAuth();
   // Podzáložky v sekci Kalendář: 'school' (1. škola) a 'planner' (2. osobní plánovač & doučování)
-  const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner'>('school');
+  // 'summaries' (3. souhrny) – otevře se i z oznámení přes odkaz ?view=souhrny
+  const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner' | 'summaries'>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : 'school'
+  );
 
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -1380,45 +1385,42 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   return (
     <div className="w-full flex-1 flex flex-col">
-      {/* Podzáložky v záložce Kalendář & Plánovač: 1. Škola, 2. Plánovač & Doučování */}
+      {/* Podzáložky v záložce Kalendář & Plánovač: 1. Škola, 2. Plánovač & Doučování, 3. Souhrny */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setPlannerSubTab('school')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-                plannerSubTab === 'school'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-              <span>1. Škola (Rozvrh)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPlannerSubTab('planner')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-                plannerSubTab === 'planner'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <CalendarIcon className="w-3.5 h-3.5 text-indigo-600" />
-              <span>2. Plánovač & Doučování</span>
-            </button>
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+            {([
+              { key: 'school', icon: <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '1. Škola (Rozvrh)', short: 'Škola' },
+              { key: 'planner', icon: <CalendarIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '2. Plánovač & Doučování', short: 'Plánovač' },
+              { key: 'summaries', icon: <ListChecks className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '3. Souhrny', short: 'Souhrny' },
+            ] as const).map(tab => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setPlannerSubTab(tab.key)}
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3.5 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
+                  plannerSubTab === tab.key
+                    ? 'bg-white text-indigo-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.icon}
+                <span className="hidden sm:inline">{tab.long}</span>
+                <span className="sm:hidden truncate">{tab.short}</span>
+              </button>
+            ))}
           </div>
 
-          <div className="hidden sm:block text-xs font-semibold text-slate-400">
-            {plannerSubTab === 'school' ? 'Třída 8.A • Bakaláři' : 'Kalendář aktivit a doučování'}
+          <div className="hidden md:block text-xs font-semibold text-slate-400">
+            {plannerSubTab === 'school' ? 'Třída 8.A • Bakaláři' : plannerSubTab === 'planner' ? 'Kalendář aktivit a doučování' : 'Ranní, hlavní a odpolední souhrn'}
           </div>
         </div>
       </div>
 
       {plannerSubTab === 'school' ? (
         <SchoolTimetable />
+      ) : plannerSubTab === 'summaries' ? (
+        <DailySummaries />
       ) : (
         <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-6">
       {/* Top Banner & Header */}

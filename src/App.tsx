@@ -18,7 +18,10 @@ import { getPushStatus, enablePush, disablePush, PushStatus } from './services/p
 
 export const App: React.FC = () => {
   const { currentUser, userProfile, logout } = useAuth();
-  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas'>('projects');
+  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas'>(() =>
+    // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
+    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'planner' : 'projects'
+  );
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [sections, setSections] = useState<Section[]>([]);
