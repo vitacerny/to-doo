@@ -102,6 +102,7 @@ export interface PendingCompensation {
   sequencePattern?: string[];
   recurringSeriesId?: string;
   cancelledAt: string;
+  pendingUpload?: boolean; // jen lokálně: ještě nepotvrzeno databází
 }
 
 export interface CalendarEvent {

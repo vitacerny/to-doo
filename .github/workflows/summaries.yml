@@ -2,8 +2,11 @@ name: Souhrny dne
 
 on:
   # Ranní souhrn v 6:30 pražského času, Po–So.
-  # GitHub cron běží v UTC: 4:30 UTC = 6:30 letního času, 5:30 UTC = 6:30 zimního času.
-  # Skript sám pozná, který běh je ten správný, a pošle souhrn jen jednou denně.
+  # HLAVNÍ SPOUŠTĚČ je externí cron (cron-job.org), který v 6:30 zavolá GitHub API
+  #   POST /repos/vitacerny/to-doo/actions/workflows/summaries.yml/dispatches
+  #   {"ref":"main","inputs":{"force":"false"}}
+  # GitHubí "schedule" níže je jen záloha – v praxi se spouští s mnohahodinovým zpožděním.
+  # Skript sám hlídá okno 6:25–10:00 a pošle souhrn jen jednou denně.
   schedule:
     - cron: '30 4 * * 1-6'
     - cron: '30 5 * * 1-6'

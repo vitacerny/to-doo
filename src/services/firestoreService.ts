@@ -321,15 +321,127 @@ export const saveLocalPendingCompensations = (userId: string, comps: PendingComp
   }
 };
 
+// Synchronizace mezi zařízeními (kolekce pending_compensations). Záznamy se jen přidávají a mažou:
+// pendingUpload = ještě nepotvrzeno databází, nepotvrzená mazání čekají v seznamu níže.
+const COMP_COLLECTION = 'pending_compensations';
+const getCompPendingDeletesKey = (userId: string) => `pending_compensations_deletes_${userId}`;
+const getCompMigratedKey = (userId: string) => `pending_compensations_synced_v1_${userId}`;
+
+const getCompPendingDeletes = (userId: string): Set<string> => {
+  try {
+    const raw = localStorage.getItem(getCompPendingDeletesKey(userId));
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const saveCompPendingDeletes = (userId: string, ids: Set<string>) => {
+  try {
+    localStorage.setItem(getCompPendingDeletesKey(userId), JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignorovat
+  }
+};
+
+const uploadCompensation = (comp: PendingCompensation) => {
+  const payload: Record<string, any> = {};
+  for (const [k, v] of Object.entries(comp)) {
+    if (v !== undefined && k !== 'id' && k !== 'pendingUpload') payload[k] = v;
+  }
+  setDoc(doc(db, COMP_COLLECTION, comp.id), payload)
+    .then(() => {
+      const list = getLocalPendingCompensations(comp.userId);
+      const idx = list.findIndex(c => c.id === comp.id);
+      if (idx !== -1 && list[idx].pendingUpload) {
+        const updated = { ...list[idx] };
+        delete updated.pendingUpload;
+        list[idx] = updated;
+        saveLocalPendingCompensations(comp.userId, list);
+      }
+    })
+    .catch(err => console.warn('Nahrání hodiny k nahrazení do Firestore selhalo:', err));
+};
+
+const deleteCompensationRemote = (userId: string, id: string) => {
+  deleteDoc(doc(db, COMP_COLLECTION, id))
+    .then(() => {
+      const ids = getCompPendingDeletes(userId);
+      if (ids.delete(id)) saveCompPendingDeletes(userId, ids);
+    })
+    .catch(err => console.warn('Smazání hodiny k nahrazení ve Firestore selhalo:', err));
+};
+
+export const subscribePendingCompensations = (userId: string, callback: (comps: PendingCompensation[]) => void) => {
+  // Jednorázově: záznamy z doby před synchronizací označit k nahrání
+  try {
+    if (!localStorage.getItem(getCompMigratedKey(userId))) {
+      const list = getLocalPendingCompensations(userId).map(c => ({ ...c, pendingUpload: true }));
+      localStorage.setItem(getCompensationsStorageKey(userId), JSON.stringify(list));
+      localStorage.setItem(getCompMigratedKey(userId), new Date().toISOString());
+    }
+  } catch {
+    // ignorovat
+  }
+
+  callback(getLocalPendingCompensations(userId));
+  const handler = () => callback(getLocalPendingCompensations(userId));
+  window.addEventListener(`pending_compensations_changed_${userId}`, handler);
+  window.addEventListener('storage', handler);
+
+  let unsubFirestore: (() => void) | null = null;
+  try {
+    const q = query(collection(db, COMP_COLLECTION), where('userId', '==', userId));
+    unsubFirestore = onSnapshot(q, (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
+      const pendingDeletes = getCompPendingDeletes(userId);
+      const merged: PendingCompensation[] = [];
+      snapshot.forEach((d) => {
+        if (pendingDeletes.has(d.id)) {
+          deleteCompensationRemote(userId, d.id);
+          return;
+        }
+        merged.push({ id: d.id, ...d.data() } as PendingCompensation);
+      });
+      for (const id of Array.from(pendingDeletes)) {
+        if (!snapshot.docs.some(d => d.id === id)) pendingDeletes.delete(id);
+      }
+      saveCompPendingDeletes(userId, pendingDeletes);
+
+      // Lokální záznamy, které v databázi nejsou: čekající na nahrání ponechat, ostatní byly smazány jinde
+      const remoteIds = new Set(merged.map(c => c.id));
+      for (const loc of getLocalPendingCompensations(userId)) {
+        if (remoteIds.has(loc.id) || !loc.pendingUpload) continue;
+        merged.push(loc);
+        uploadCompensation(loc);
+      }
+      merged.sort((a, b) => (a.cancelledAt || '').localeCompare(b.cancelledAt || ''));
+      saveLocalPendingCompensations(userId, merged);
+    }, (err) => {
+      console.warn('Synchronizace hodin k nahrazení s Firestore selhala:', err);
+    });
+  } catch {
+    // offline – zůstávají lokální data
+  }
+
+  return () => {
+    window.removeEventListener(`pending_compensations_changed_${userId}`, handler);
+    window.removeEventListener('storage', handler);
+    if (unsubFirestore) unsubFirestore();
+  };
+};
+
 export const addPendingCompensation = (comp: Omit<PendingCompensation, 'id' | 'cancelledAt'>) => {
   const list = getLocalPendingCompensations(comp.userId);
   const newComp: PendingCompensation = {
     ...comp,
     id: 'comp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-    cancelledAt: new Date().toISOString()
+    cancelledAt: new Date().toISOString(),
+    pendingUpload: true
   };
   list.push(newComp);
   saveLocalPendingCompensations(comp.userId, list);
+  uploadCompensation(newComp);
   return newComp;
 };
 
@@ -337,6 +449,10 @@ export const removePendingCompensation = (userId: string, compId: string) => {
   const list = getLocalPendingCompensations(userId);
   const filtered = list.filter(c => c.id !== compId);
   saveLocalPendingCompensations(userId, filtered);
+  const ids = getCompPendingDeletes(userId);
+  ids.add(compId);
+  saveCompPendingDeletes(userId, ids);
+  deleteCompensationRemote(userId, compId);
 };
 const getCalendarStorageKey = (userId: string) => `calendar_events_${userId}`;
 

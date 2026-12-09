@@ -6,7 +6,7 @@ import {
   updateCalendarEvent, 
   deleteCalendarEvent,
   rebalanceTutoringSeries,
-  getLocalPendingCompensations,
+  subscribePendingCompensations,
   addPendingCompensation,
   removePendingCompensation,
   ensureMondayLessonsForBlueStudent
@@ -266,16 +266,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // Při prvním načtení synchronizujeme pending kompenzace a zajistíme pondělní doučování modrého studenta
   useEffect(() => {
     if (currentUser) {
-      setPendingCompensations(getLocalPendingCompensations(currentUser.uid));
       ensureMondayLessonsForBlueStudent(currentUser.uid);
-
-      const handleCompChange = () => {
-        setPendingCompensations(getLocalPendingCompensations(currentUser.uid));
-      };
-      window.addEventListener(`pending_compensations_changed_${currentUser.uid}`, handleCompChange);
-      return () => {
-        window.removeEventListener(`pending_compensations_changed_${currentUser.uid}`, handleCompChange);
-      };
+      // Hodiny k nahrazení se synchronizují přes Firestore (stejné na všech zařízeních)
+      return subscribePendingCompensations(currentUser.uid, setPendingCompensations);
     }
   }, [currentUser]);
 
