@@ -15,6 +15,15 @@ import {
 import { db } from '../firebase';
 import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent, DailySummary } from '../types';
 
+// Chyby synchronizace s databází – kromě konzole je ukáže i lišta v aplikaci (App.tsx),
+// aby bylo na mobilu vidět, že se něco neuložilo (např. chybějící oprávnění ve Firestore).
+export const SYNC_ERROR_EVENT = 'taskflow_sync_error';
+const reportSyncError = (what: string, err: unknown) => {
+  console.warn(what, err);
+  const code = (err as { code?: string })?.code || (err instanceof Error ? err.message : String(err));
+  window.dispatchEvent(new CustomEvent(SYNC_ERROR_EVENT, { detail: `${what} (${code})` }));
+};
+
 // PROJECTS
 export const subscribeProjects = (callback: (projects: Project[]) => void) => {
   const q = query(collection(db, 'projects'), orderBy('createdAt', 'desc'));
@@ -360,7 +369,7 @@ const uploadCompensation = (comp: PendingCompensation) => {
         saveLocalPendingCompensations(comp.userId, list);
       }
     })
-    .catch(err => console.warn('Nahrání hodiny k nahrazení do Firestore selhalo:', err));
+    .catch(err => reportSyncError('Nahrání hodiny k nahrazení do Firestore selhalo:', err));
 };
 
 const deleteCompensationRemote = (userId: string, id: string) => {
@@ -369,7 +378,7 @@ const deleteCompensationRemote = (userId: string, id: string) => {
       const ids = getCompPendingDeletes(userId);
       if (ids.delete(id)) saveCompPendingDeletes(userId, ids);
     })
-    .catch(err => console.warn('Smazání hodiny k nahrazení ve Firestore selhalo:', err));
+    .catch(err => reportSyncError('Smazání hodiny k nahrazení ve Firestore selhalo:', err));
 };
 
 export const subscribePendingCompensations = (userId: string, callback: (comps: PendingCompensation[]) => void) => {
@@ -418,7 +427,7 @@ export const subscribePendingCompensations = (userId: string, callback: (comps: 
       merged.sort((a, b) => (a.cancelledAt || '').localeCompare(b.cancelledAt || ''));
       saveLocalPendingCompensations(userId, merged);
     }, (err) => {
-      console.warn('Synchronizace hodin k nahrazení s Firestore selhala:', err);
+      reportSyncError('Synchronizace hodin k nahrazení s Firestore selhala:', err);
     });
   } catch {
     // offline – zůstávají lokální data
@@ -602,7 +611,7 @@ const uploadEventToFirestore = (ev: CalendarEvent) => {
         saveLocalCalendarEvents(ev.userId, list);
       }
     })
-    .catch(err => console.warn('Nahrání záznamu do Firestore selhalo:', err));
+    .catch(err => reportSyncError('Nahrání záznamu do Firestore selhalo:', err));
 };
 
 export const subscribeCalendarEvents = (userId: string, callback: (events: CalendarEvent[]) => void) => {
@@ -1054,7 +1063,7 @@ const uploadSchoolEvent = (ev: SchoolLessonEvent) => {
         saveLocalSchoolEvents(ev.userId, list);
       }
     })
-    .catch(err => console.warn('Nahrání písemky do Firestore selhalo:', err));
+    .catch(err => reportSyncError('Nahrání písemky do Firestore selhalo:', err));
 };
 
 export const subscribeSchoolEvents = (userId: string, callback: (events: SchoolLessonEvent[]) => void) => {
@@ -1123,7 +1132,7 @@ export const subscribeSchoolEvents = (userId: string, callback: (events: SchoolL
       saveLocalSchoolEvents(userId, merged);
       callback(merged);
     }, (err) => {
-      console.warn('Synchronizace písemek s Firestore selhala:', err);
+      reportSyncError('Synchronizace písemek s Firestore selhala:', err);
     });
   } catch {
     // offline / bez Firestore – zůstávají lokální data

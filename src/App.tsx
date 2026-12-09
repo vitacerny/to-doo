@@ -11,7 +11,8 @@ import {
   subscribeSections, 
   subscribeTasks,
   subscribeChristmasGifts,
-  subscribeCalendarEvents
+  subscribeCalendarEvents,
+  SYNC_ERROR_EVENT
 } from './services/firestoreService';
 import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bell, BellOff } from 'lucide-react';
 import { getPushStatus, enablePush, disablePush, PushStatus } from './services/pushService';
@@ -29,6 +30,14 @@ export const App: React.FC = () => {
   const [christmasGifts, setChristmasGifts] = useState<ChristmasGift[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [allProjectTasks, setAllProjectTasks] = useState<Task[]>([]);
+
+  // Poslední chyba synchronizace s databází (zobrazí se jako lišta pod hlavičkou)
+  const [syncError, setSyncError] = useState<string | null>(null);
+  useEffect(() => {
+    const onErr = (e: Event) => setSyncError((e as CustomEvent<string>).detail);
+    window.addEventListener(SYNC_ERROR_EVENT, onErr);
+    return () => window.removeEventListener(SYNC_ERROR_EVENT, onErr);
+  }, []);
 
   // Push oznámení (zvoneček v hlavičce)
   const [pushStatus, setPushStatus] = useState<PushStatus>('unsupported');
@@ -275,6 +284,13 @@ export const App: React.FC = () => {
           </div>
         </div>
       </header>
+
+      {syncError && (
+        <div className="bg-rose-50 border-b border-rose-200 text-rose-800 text-xs px-4 py-2 flex items-start justify-between gap-3">
+          <span className="break-words">⚠️ {syncError}</span>
+          <button onClick={() => setSyncError(null)} className="font-bold shrink-0 cursor-pointer" title="Skrýt">✕</button>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col">
