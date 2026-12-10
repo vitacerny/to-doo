@@ -68,6 +68,50 @@ calSnap.forEach(d => { const e = d.data(); if (e.userId) bucket(e.userId).cal.pu
 schoolSnap.forEach(d => { const e = d.data(); if (e.userId) bucket(e.userId).school.push(e); });
 for (const uid of byUser.keys()) users.add(uid);
 
+// ---------- Změny v rozvrhu (Bakaláři) ----------
+// Písemka / zkoušení na hodině, která dnes odpadla (nebo se přesunula na jiný den), do souhrnu nepatří.
+// Parser je sdílený s aplikací: workflow ho před spuštěním zabalí esbuildem do suplovani.bundle.mjs
+// (src/services/suplovaniService.ts). Když se změny načíst nepodaří, souhrn se pošle bez tohoto filtru.
+async function loadEffectiveLessons(isoDate) {
+  try {
+    const sup = await import('./suplovani.bundle.mjs');
+    const data = await sup.fetchMultiDaySuplovani();
+    if (data.source !== 'live') {
+      console.log('Změny v rozvrhu se nepodařilo načíst živě – bez filtru odpadlých hodin.');
+      return null;
+    }
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const changes = sup.getChangesForDate(`${d}.${m}.${y}`, data.days);
+    const lessons = sup.getEffectiveDayLessons(new Date(y, m - 1, d, 12), changes);
+    const summary = Object.entries(lessons)
+      .map(([p, l]) => `${p}:${l.lesson.subject}${l.status !== 'normal' ? `(${l.status})` : ''}`)
+      .join(' ');
+    console.log(`Dnešní rozvrh se změnami: ${summary}`);
+    return lessons;
+  } catch (err) {
+    console.log('Změny v rozvrhu nejsou k dispozici:', err?.message || err);
+    return null;
+  }
+}
+
+const effectiveLessons = await loadEffectiveLessons(today);
+const GONE = new Set(['cancelled', 'moved-out']);
+const norm = (s) => (s || '').trim().toUpperCase();
+
+/**
+ * Hodina se záznamem se dnes nekoná: odpadla, odešla na jiný den, nebo je místo ní jiný předmět
+ * (např. "spojí" – místo ČJ je matika), a zároveň se předmět dnes neučí v žádné jiné hodině
+ * (přesun v rámci dne písemku neruší).
+ */
+function isLessonGone(e) {
+  if (!effectiveLessons || typeof e.period !== 'number') return false;
+  const at = effectiveLessons[e.period];
+  if (!at) return false;
+  const subj = norm(e.subject);
+  if (!GONE.has(at.status) && norm(at.lesson.subject) === subj) return false;
+  return !Object.values(effectiveLessons).some(l => !GONE.has(l.status) && norm(l.lesson.subject) === subj);
+}
+
 const timeRange = (e) => (e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : undefined);
 const SCHOOL_LABEL = { exam: 'Písemka', oral_exam: 'Zkoušení', homework: 'Domácí úkol' };
 
@@ -77,6 +121,14 @@ function buildItems({ cal, school }) {
   // Školní záznamy (ranní: jen písemky; hlavní: písemky, zkoušení, domácí úkoly)
   school
     .filter(e => cfg.allSchool ? Boolean(SCHOOL_LABEL[e.type]) : e.type === 'exam')
+    .filter(e => {
+      // Písemka / zkoušení na odpadlé hodině se nekoná (domácí úkol zůstává)
+      if (e.type !== 'homework' && isLessonGone(e)) {
+        console.log(`Vynecháno (hodina odpadla): ${e.type} ${e.subject} ${e.period}. h`);
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => (a.period ?? 0) - (b.period ?? 0))
     .forEach(e => {
       const text = `${SCHOOL_LABEL[e.type]} ${e.subject}${e.title ? ` – ${e.title}` : ''}`;

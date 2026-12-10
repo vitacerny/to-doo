@@ -25,3 +25,6 @@ dist-ssr
 
 # Private keys & credentials
 *-adminsdk-*.json
+
+# parser suplování zabalený pro GitHub Action (vzniká při běhu)
+scripts/suplovani.bundle.mjs
