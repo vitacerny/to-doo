@@ -1,24 +1,36 @@
-// Souhrny dne – spouští GitHub Action (.github/workflows/summaries.yml).
+// Souhrny dne – spouští GitHub Action (.github/workflows/summaries.yml), kterou volá cron-job.org.
 // Výsledek se uloží do Firestore (kolekce daily_summaries, zobrazuje ho záložka Kalendář -> Souhrny)
 // a pošle se push oznámení.
 //
-//   node daily-summary.mjs --type morning           -> ranní souhrn (jen Po–So, od 6:25 pražského času, jednou denně)
-//   node daily-summary.mjs --type morning --force   -> vytvořit a poslat hned (ruční spuštění / test)
+//   node daily-summary.mjs --type morning           -> ranní souhrn (6:30, Po–So, jednou denně)
+//   node daily-summary.mjs --type main              -> hlavní souhrn (8:00, Po–So, jednou denně)
+//   node daily-summary.mjs --type main --force      -> vytvořit a poslat hned (ruční spuštění / test)
 //
-// Ranní souhrn:
+// Barvy: červeně = už mělo být hotové, žlutě = je potřeba udělat, zeleně = hotovo / není potřeba.
+//
+// Ranní souhrn (jen červené a žluté):
 //   červeně: dnešní písemky s učením Doma, které ještě nejsou naučené; nepřipravená dnešní doučování
 //   žlutě:   dnešní písemky s učením V autobuse / ve škole
-//   (zelené – naučené písemky, připravená doučování, jiné události – se počítají, ale do ranního
-//    souhrnu se nedávají; patří do některého z dalších souhrnů)
+//
+// Hlavní souhrn (všechno, co je ten den v plánu, včetně zelených):
+//   písemky (jako ranní + naučené zeleně), zkoušení (žlutě / hotové zeleně),
+//   domácí úkoly (nehotové červeně / hotové zeleně), doučování (nepřipravené červeně / připravené zeleně),
+//   ostatní události zeleně
 
 import { db, sendToUser, pragueNow } from './push-lib.mjs';
+
+const TYPES = {
+  morning: { label: 'Ranní souhrn', from: 6 * 60 + 25, to: 10 * 60, includeGreen: false, allSchool: false },
+  main: { label: 'Hlavní souhrn', from: 7 * 60 + 55, to: 11 * 60, includeGreen: true, allSchool: true },
+};
 
 const args = process.argv.slice(2);
 const typeIdx = args.indexOf('--type');
 const type = typeIdx !== -1 ? args[typeIdx + 1] : 'morning';
 const force = args.includes('--force');
+const cfg = TYPES[type];
 
-if (type !== 'morning') {
+if (!cfg) {
   console.log(`Souhrn "${type}" zatím není definovaný.`);
   process.exit(0);
 }
@@ -26,13 +38,13 @@ if (type !== 'morning') {
 const now = pragueNow();
 if (!force) {
   if (now.weekday === 'Sun') {
-    console.log('Neděle – ranní souhrn se nepřipravuje.');
+    console.log(`Neděle – ${cfg.label.toLowerCase()} se nepřipravuje.`);
     process.exit(0);
   }
-  // Cron běží ve 4:30 i 5:30 UTC (letní/zimní čas); poslat jen v okně 6:25–10:00 pražského času
+  // Poslat jen v okně kolem plánovaného času (pražský čas) – pozdní záložní běhy se přeskočí
   const minutes = now.hour * 60 + now.minute;
-  if (minutes < 6 * 60 + 25 || minutes >= 10 * 60) {
-    console.log(`Mimo okno ranního souhrnu (Praha ${now.hour}:${String(now.minute).padStart(2, '0')}).`);
+  if (minutes < cfg.from || minutes >= cfg.to) {
+    console.log(`Mimo okno: ${cfg.label} (Praha ${now.hour}:${String(now.minute).padStart(2, '0')}).`);
     process.exit(0);
   }
 }
@@ -57,21 +69,28 @@ schoolSnap.forEach(d => { const e = d.data(); if (e.userId) bucket(e.userId).sch
 for (const uid of byUser.keys()) users.add(uid);
 
 const timeRange = (e) => (e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : undefined);
+const SCHOOL_LABEL = { exam: 'Písemka', oral_exam: 'Zkoušení', homework: 'Domácí úkol' };
 
-function buildMorning({ cal, school }) {
+function buildItems({ cal, school }) {
   const items = [];
 
-  // Písemky
+  // Školní záznamy (ranní: jen písemky; hlavní: písemky, zkoušení, domácí úkoly)
   school
-    .filter(e => e.type === 'exam')
+    .filter(e => cfg.allSchool ? Boolean(SCHOOL_LABEL[e.type]) : e.type === 'exam')
     .sort((a, b) => (a.period ?? 0) - (b.period ?? 0))
     .forEach(e => {
-      const text = `Písemka ${e.subject}${e.title ? ` – ${e.title}` : ''}`;
+      const text = `${SCHOOL_LABEL[e.type]} ${e.subject}${e.title ? ` – ${e.title}` : ''}`;
       const time = typeof e.period === 'number' ? `${e.period}. h` : undefined;
       let level;
-      if (e.isDone || e.studyIntensity === 'none') level = 'green';
-      else if (e.studyIntensity === 'home') level = 'red';
-      else level = 'yellow'; // v autobuse / ve škole (případně bez určení)
+      if (e.type === 'exam') {
+        if (e.isDone || e.studyIntensity === 'none') level = 'green';
+        else if (e.studyIntensity === 'home') level = 'red';
+        else level = 'yellow'; // v autobuse / ve škole (případně bez určení)
+      } else if (e.type === 'homework') {
+        level = e.isDone ? 'green' : 'red';
+      } else {
+        level = e.isDone ? 'green' : 'yellow';
+      }
       items.push({ level, kind: 'exam', time, text });
     });
 
@@ -90,7 +109,7 @@ function buildMorning({ cal, school }) {
       }
     });
 
-  return items;
+  return cfg.includeGreen ? items : items.filter(i => i.level !== 'green');
 }
 
 const order = { red: 0, yellow: 1, green: 2 };
@@ -100,29 +119,28 @@ const dayLabel = new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', w
 
 let created = 0;
 for (const userId of users) {
-  const docId = `${userId}_${today}_morning`;
+  const docId = `${userId}_${today}_${type}`;
   const ref = db.collection('daily_summaries').doc(docId);
   if (!force && (await ref.get()).exists) {
-    console.log(`Ranní souhrn ${docId} už existuje – přeskočeno.`);
+    console.log(`${cfg.label} ${docId} už existuje – přeskočeno.`);
     continue;
   }
 
-  // Zelené položky (hotové / není potřeba / ostatní události) do ranního souhrnu nepatří – budou v dalším souhrnu
-  const items = buildMorning(byUser.get(userId) || { cal: [], school: [] }).filter(i => i.level !== 'green');
+  const items = buildItems(byUser.get(userId) || { cal: [], school: [] });
   items.sort((a, b) => order[a.level] - order[b.level]);
-  await ref.set({ userId, date: today, type: 'morning', items, createdAt: new Date().toISOString() });
+  await ref.set({ userId, date: today, type, items, createdAt: new Date().toISOString() });
   created++;
 
   const lines = items.slice(0, 6).map(i => `${dot[i.level]} ${i.time ? i.time + ' ' : ''}${i.text}`);
   if (items.length > 6) lines.push(`… a ${items.length - 6} dalších`);
-  const body = lines.length ? lines.join('\n') : 'Dnes nic, co by hořelo 🙂';
+  const empty = type === 'morning' ? 'Dnes nic, co by hořelo 🙂' : 'Dnes nemáš nic v plánu 🙂';
   const sent = await sendToUser(userId, {
-    title: `Ranní souhrn – ${dayLabel}`,
-    body,
+    title: `${cfg.label} – ${dayLabel}`,
+    body: lines.length ? lines.join('\n') : empty,
     url: '/?view=souhrny',
-    tag: `summary-morning-${today}`,
+    tag: `summary-${type}-${today}`,
   });
   console.log(`${docId}: ${items.length} položek, oznámení na ${sent} zařízení.`);
 }
-console.log(`Hotovo: ${created} souhrnů.`);
+console.log(`Hotovo: ${created} souhrnů (${cfg.label}).`);
 process.exit(0);

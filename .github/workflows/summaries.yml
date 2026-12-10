@@ -1,20 +1,29 @@
 name: Souhrny dne
 
 on:
-  # Ranní souhrn v 6:30 pražského času, Po–So.
+  # Ranní souhrn v 6:30 a hlavní souhrn v 8:00 pražského času, Po–So.
   # HLAVNÍ SPOUŠTĚČ je externí cron (cron-job.org), který v 6:30 zavolá GitHub API
   #   POST /repos/vitacerny/to-doo/actions/workflows/summaries.yml/dispatches
   #   {"ref":"main","inputs":{"force":"false"}}
+  # Běh pošle ranní souhrn, počká do 8:00 a pošle hlavní souhrn (repo je veřejné, minuty Actions jsou zdarma).
   # GitHubí "schedule" níže je jen záloha – v praxi se spouští s mnohahodinovým zpožděním.
-  # Skript sám hlídá okno 6:25–10:00 a pošle souhrn jen jednou denně.
+  # Skript sám hlídá časová okna a každý souhrn pošle jen jednou denně.
   schedule:
     - cron: '30 4 * * 1-6'
     - cron: '30 5 * * 1-6'
   # Ruční spuštění (test): Actions -> "Souhrny dne" -> Run workflow
   workflow_dispatch:
     inputs:
+      type:
+        description: 'Který souhrn (auto = ranní, pak v 8:00 hlavní)'
+        type: choice
+        options:
+          - auto
+          - morning
+          - main
+        default: auto
       force:
-        description: 'Vytvořit a poslat hned (i mimo 6:30 a i když už dnes byl)'
+        description: 'Vytvořit a poslat hned (i mimo plánovaný čas a i když už dnes byl)'
         type: boolean
         default: true
 
@@ -23,9 +32,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  morning:
+  summaries:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -39,12 +48,32 @@ jobs:
           npm init -y > /dev/null
           npm install --no-audit --no-fund firebase-admin@12 web-push@3
 
-      - name: Ranní souhrn
+      - name: Souhrny
         working-directory: scripts
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          TYPE: ${{ github.event.inputs.type || 'auto' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.force == 'true' }}
         run: |
           FLAG=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then FLAG="--force"; fi
+          if [ "$FORCE" = "true" ]; then FLAG="--force"; fi
+
+          if [ "$TYPE" != "auto" ]; then
+            node daily-summary.mjs --type "$TYPE" $FLAG
+            exit 0
+          fi
+
           node daily-summary.mjs --type morning $FLAG
+
+          # Počkat do 8:00 pražského času (jen když je to do dvou hodin; při ručním testu se nečeká)
+          if [ -z "$FLAG" ]; then
+            target=$(TZ=Europe/Prague date -d 'today 08:00' +%s)
+            wait=$(( target - $(date +%s) ))
+            if [ "$wait" -gt 0 ] && [ "$wait" -lt 7200 ]; then
+              echo "Čekám $wait s na hlavní souhrn (8:00)…"
+              sleep "$wait"
+            fi
+          fi
+
+          node daily-summary.mjs --type main $FLAG
