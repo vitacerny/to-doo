@@ -4,25 +4,39 @@
 //
 //   node daily-summary.mjs --type morning           -> ranní souhrn (6:30, Po–So, jednou denně)
 //   node daily-summary.mjs --type main              -> hlavní souhrn (8:00, Po–So, jednou denně)
-//   node daily-summary.mjs --type main --force      -> vytvořit a poslat hned (ruční spuštění / test)
+//   node daily-summary.mjs --type afternoon         -> odpolední souhrn (až dorazím domů, nejdřív 16:00, každý den)
+//   ... --force                                     -> vytvořit a poslat hned (ruční spuštění / test)
+//
+// Odpolední souhrn: když ještě nejsem doma, skript skončí kódem 3 a vypíše WAIT_SECONDS=<n>;
+// workflow počká a zkusí to znovu (příjezd se pokaždé přepočítá z aktuálních dat).
 //
 // Barvy: červeně = už mělo být hotové, žlutě = je potřeba udělat, zeleně = hotovo / není potřeba.
 //
-// Ranní souhrn (jen červené a žluté):
+// Ranní souhrn (jen červené a žluté, podle naléhavosti):
 //   červeně: dnešní písemky s učením Doma, které ještě nejsou naučené; nepřipravená dnešní doučování
 //   žlutě:   dnešní písemky s učením V autobuse / ve škole
 //
-// Hlavní souhrn (všechno, co je ten den v plánu, včetně zelených):
+// Hlavní souhrn (všechno, co je ten den v plánu, chronologicky):
 //   písemky (jako ranní + naučené zeleně), zkoušení (žlutě / hotové zeleně),
 //   domácí úkoly (nehotové červeně / hotové zeleně), doučování (nepřipravené červeně / připravené zeleně),
-//   ostatní události zeleně, 🔵 odjezd domů (src/services/departureService.ts); řazeno chronologicky
+//   ostatní události zeleně, 🔵 odjezd domů (src/services/departureService.ts)
+//
+// Odpolední souhrn (podle naléhavosti):
+//   červeně: dnešní nezapsaná doučování (firma)
+//   žlutě:   zítřejší písemky s učením Doma (nenaučené), zítřejší nehotové domácí úkoly,
+//            nepřipravená zítřejší doučování
+//   zeleně:  zítřejší hotové domácí úkoly, zítřejší jiné události (kromě školy a doučování)
 
 import { db, sendToUser, pragueNow } from './push-lib.mjs';
 
 const TYPES = {
-  morning: { label: 'Ranní souhrn', from: 6 * 60 + 25, to: 10 * 60, includeGreen: false, allSchool: false, departure: false, chronological: false },
-  main: { label: 'Hlavní souhrn', from: 7 * 60 + 55, to: 11 * 60, includeGreen: true, allSchool: true, departure: true, chronological: true },
+  morning: { label: 'Ranní souhrn', from: 6 * 60 + 25, to: 10 * 60, sunday: false },
+  main: { label: 'Hlavní souhrn', from: 7 * 60 + 55, to: 11 * 60, sunday: false },
+  afternoon: { label: 'Odpolední souhrn', from: 16 * 60, to: 24 * 60, sunday: true },
 };
+
+/** Doba cesty autobusem domů (odjezd 17:15 -> doma 18:00) */
+const BUS_RIDE_MIN = 45;
 
 const args = process.argv.slice(2);
 const typeIdx = args.indexOf('--type');
@@ -31,42 +45,57 @@ const force = args.includes('--force');
 const cfg = TYPES[type];
 
 if (!cfg) {
-  console.log(`Souhrn "${type}" zatím není definovaný.`);
+  console.log(`Souhrn "${type}" není definovaný.`);
   process.exit(0);
 }
 
 const now = pragueNow();
+const nowMin = now.hour * 60 + now.minute;
 if (!force) {
-  if (now.weekday === 'Sun') {
+  if (now.weekday === 'Sun' && !cfg.sunday) {
     console.log(`Neděle – ${cfg.label.toLowerCase()} se nepřipravuje.`);
     process.exit(0);
   }
-  // Poslat jen v okně kolem plánovaného času (pražský čas) – pozdní záložní běhy se přeskočí
-  const minutes = now.hour * 60 + now.minute;
-  if (minutes < cfg.from || minutes >= cfg.to) {
+  // Ranní a hlavní: jen v okně kolem plánovaného času – pozdní záložní běhy se přeskočí.
+  // Odpolední: před 16:00 se čeká (viz níže), po půlnoci už se neposílá.
+  if (nowMin >= cfg.to || (type !== 'afternoon' && nowMin < cfg.from)) {
     console.log(`Mimo okno: ${cfg.label} (Praha ${now.hour}:${String(now.minute).padStart(2, '0')}).`);
     process.exit(0);
   }
 }
 
 const today = now.date;
+const addDays = (iso, n) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+};
+const tomorrow = addDays(today, 1);
+const dates = type === 'afternoon' ? [today, tomorrow] : [today];
+
 const [calSnap, schoolSnap, subsSnap] = await Promise.all([
-  db.collection('calendar_events').where('date', '==', today).get(),
-  db.collection('school_events').where('date', '==', today).get(),
+  db.collection('calendar_events').where('date', 'in', dates).get(),
+  db.collection('school_events').where('date', 'in', dates).get(),
   db.collection('push_subscriptions').get(),
 ]);
 
 const users = new Set();
 subsSnap.forEach(d => d.data().userId && users.add(d.data().userId));
 
+// byUser: uid -> { cal: { [date]: [] }, school: { [date]: [] } }
 const byUser = new Map();
 const bucket = (uid) => {
-  if (!byUser.has(uid)) byUser.set(uid, { cal: [], school: [] });
+  if (!byUser.has(uid)) byUser.set(uid, { cal: {}, school: {} });
   return byUser.get(uid);
 };
-calSnap.forEach(d => { const e = d.data(); if (e.userId) bucket(e.userId).cal.push(e); });
-schoolSnap.forEach(d => { const e = d.data(); if (e.userId) bucket(e.userId).school.push(e); });
+const push = (obj, date, e) => { (obj[date] ||= []).push(e); };
+calSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).cal, e.date, e); });
+schoolSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).school, e.date, e); });
 for (const uid of byUser.keys()) users.add(uid);
+const dataFor = (uid, date) => {
+  const b = byUser.get(uid);
+  return { cal: b?.cal[date] || [], school: b?.school[date] || [] };
+};
 
 // ---------- Logika sdílená s aplikací ----------
 // Workflow před spuštěním zabalí esbuildem src/services/serverBundle.ts do app.bundle.mjs
@@ -79,75 +108,86 @@ try {
 }
 
 // ---------- Změny v rozvrhu (Bakaláři) ----------
-// Písemka / zkoušení na hodině, která dnes odpadla (nebo se přesunula na jiný den), do souhrnu nepatří.
+// Písemka / zkoušení na hodině, která odpadla (nebo se přesunula na jiný den), do souhrnu nepatří.
 // Když se změny načíst nepodaří, souhrn se pošle bez tohoto filtru (odjezd domů podle běžného rozvrhu).
-async function loadTimetableChanges(isoDate) {
-  if (!app) return { lessons: null, changes: [] };
+let suplovani = null;
+if (app) {
   try {
     const data = await app.fetchMultiDaySuplovani();
-    if (data.source !== 'live') {
-      console.log('Změny v rozvrhu se nepodařilo načíst živě – bez filtru odpadlých hodin.');
-      return { lessons: null, changes: [] };
-    }
-    const [y, m, d] = isoDate.split('-').map(Number);
-    const changes = app.getChangesForDate(`${d}.${m}.${y}`, data.days);
-    const lessons = app.getEffectiveDayLessons(new Date(y, m - 1, d, 12), changes);
-    const summary = Object.entries(lessons)
-      .map(([p, l]) => `${p}:${l.lesson.subject}${l.status !== 'normal' ? `(${l.status})` : ''}`)
-      .join(' ');
-    console.log(`Dnešní rozvrh se změnami: ${summary}`);
-    return { lessons, changes };
+    if (data.source === 'live') suplovani = data;
+    else console.log('Změny v rozvrhu se nepodařilo načíst živě – bez filtru odpadlých hodin.');
   } catch (err) {
     console.log('Změny v rozvrhu nejsou k dispozici:', err?.message || err);
-    return { lessons: null, changes: [] };
   }
 }
 
-const { lessons: effectiveLessons, changes: todayChanges } = await loadTimetableChanges(today);
+const timetable = {}; // date -> { lessons, changes }
+for (const date of dates) {
+  if (!app || !suplovani) {
+    timetable[date] = { lessons: null, changes: [] };
+    continue;
+  }
+  const [y, m, d] = date.split('-').map(Number);
+  const changes = app.getChangesForDate(`${d}.${m}.${y}`, suplovani.days);
+  const lessons = app.getEffectiveDayLessons(new Date(y, m - 1, d, 12), changes);
+  console.log(`Rozvrh ${date} se změnami: ` + Object.entries(lessons)
+    .map(([p, l]) => `${p}:${l.lesson.subject}${l.status !== 'normal' ? `(${l.status})` : ''}`).join(' '));
+  timetable[date] = { lessons, changes };
+}
+
 const GONE = new Set(['cancelled', 'moved-out']);
 const norm = (s) => (s || '').trim().toUpperCase();
 
 /**
- * Hodina se záznamem se dnes nekoná: odpadla, odešla na jiný den, nebo je místo ní jiný předmět
- * (např. "spojí" – místo ČJ je matika), a zároveň se předmět dnes neučí v žádné jiné hodině
+ * Hodina se záznamem se ten den nekoná: odpadla, odešla na jiný den, nebo je místo ní jiný předmět
+ * (např. "spojí" – místo ČJ je matika), a zároveň se předmět ten den neučí v žádné jiné hodině
  * (přesun v rámci dne písemku neruší).
  */
 function isLessonGone(e) {
-  if (!effectiveLessons || typeof e.period !== 'number') return false;
-  const at = effectiveLessons[e.period];
+  const lessons = timetable[e.date]?.lessons;
+  if (!lessons || typeof e.period !== 'number') return false;
+  const at = lessons[e.period];
   if (!at) return false;
   const subj = norm(e.subject);
   if (!GONE.has(at.status) && norm(at.lesson.subject) === subj) return false;
-  return !Object.values(effectiveLessons).some(l => !GONE.has(l.status) && norm(l.lesson.subject) === subj);
+  return !Object.values(lessons).some(l => !GONE.has(l.status) && norm(l.lesson.subject) === subj);
 }
 
 const toMin = (t) => {
   const m = /^(\d{1,2}):(\d{2})/.exec(t || '');
   return m ? Number(m[1]) * 60 + Number(m[2]) : -1; // bez času = na začátek dne
 };
+const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const periodStart = (p) => app?.PERIODS?.find(x => x.period === p)?.startTime;
 const timeRange = (e) => (e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : undefined);
 const SCHOOL_LABEL = { exam: 'Písemka', oral_exam: 'Zkoušení', homework: 'Domácí úkol' };
 
-function buildItems({ cal, school }) {
-  const items = [];
+/** Položka školního záznamu (čas = začátek hodiny) */
+function schoolItem(e, level) {
+  const hasPeriod = typeof e.period === 'number';
+  const start = hasPeriod ? periodStart(e.period) : undefined;
+  const text = `${SCHOOL_LABEL[e.type]} ${e.subject}${hasPeriod && start ? ` (${e.period}. h)` : ''}${e.title ? ` – ${e.title}` : ''}`;
+  return { level, kind: 'exam', time: start || (hasPeriod ? `${e.period}. h` : undefined), text, sort: start ? toMin(start) : -1 };
+}
 
-  // Školní záznamy (ranní: jen písemky; hlavní: písemky, zkoušení, domácí úkoly)
+function keepSchool(e) {
+  // Písemka / zkoušení na odpadlé hodině se nekoná (domácí úkol zůstává)
+  if (e.type !== 'homework' && isLessonGone(e)) {
+    console.log(`Vynecháno (hodina odpadla): ${e.date} ${e.type} ${e.subject} ${e.period}. h`);
+    return false;
+  }
+  return true;
+}
+
+/** Ranní a hlavní souhrn (dnešek) */
+function buildDayItems({ cal, school }) {
+  const items = [];
+  const allSchool = type === 'main';
+
   school
-    .filter(e => cfg.allSchool ? Boolean(SCHOOL_LABEL[e.type]) : e.type === 'exam')
-    .filter(e => {
-      // Písemka / zkoušení na odpadlé hodině se nekoná (domácí úkol zůstává)
-      if (e.type !== 'homework' && isLessonGone(e)) {
-        console.log(`Vynecháno (hodina odpadla): ${e.type} ${e.subject} ${e.period}. h`);
-        return false;
-      }
-      return true;
-    })
+    .filter(e => allSchool ? Boolean(SCHOOL_LABEL[e.type]) : e.type === 'exam')
+    .filter(keepSchool)
     .forEach(e => {
-      const hasPeriod = typeof e.period === 'number';
-      const start = hasPeriod ? periodStart(e.period) : undefined;
-      const text = `${SCHOOL_LABEL[e.type]} ${e.subject}${hasPeriod && start ? ` (${e.period}. h)` : ''}${e.title ? ` – ${e.title}` : ''}`;
-      const time = start || (hasPeriod ? `${e.period}. h` : undefined);
       let level;
       if (e.type === 'exam') {
         if (e.isDone || e.studyIntensity === 'none') level = 'green';
@@ -158,10 +198,9 @@ function buildItems({ cal, school }) {
       } else {
         level = e.isDone ? 'green' : 'yellow';
       }
-      items.push({ level, kind: 'exam', time, text, sort: start ? toMin(start) : -1 });
+      items.push(schoolItem(e, level));
     });
 
-  // Doučování a ostatní události
   for (const e of cal) {
     const sort = toMin(e.startTime);
     if (e.category === 'tutoring') {
@@ -175,8 +214,8 @@ function buildItems({ cal, school }) {
   }
 
   // Odjezd domů (jen hlavní souhrn)
-  if (cfg.departure && app) {
-    const dep = app.computeDepartureHome(today, cal, todayChanges);
+  if (type === 'main' && app) {
+    const dep = app.computeDepartureHome(today, cal, timetable[today].changes);
     if (dep) {
       const from = `${app.PLACE_LABEL[dep.last.place]} do ${dep.last.end}, na zastávce ${dep.readyAt}`;
       items.push(dep.bus
@@ -186,15 +225,67 @@ function buildItems({ cal, school }) {
     }
   }
 
-  return cfg.includeGreen ? items : items.filter(i => i.level !== 'green');
+  return type === 'morning' ? items.filter(i => i.level !== 'green') : items;
+}
+
+/** Nezapsané doučování (firma): uložený stav, nebo hodina už skončila a stav je pořád před hodinou */
+function isUnrecorded(e) {
+  if (e.category !== 'tutoring' || e.tutoring?.type !== 'company') return false;
+  const s = e.tutoring.status;
+  if (s === 'unrecorded' || s === 'late_excused_unrecorded') return true;
+  if (s && s !== 'unprepared' && s !== 'prepared') return false;
+  const end = e.endTime ? toMin(e.endTime) : (e.startTime ? toMin(e.startTime) + 60 : 24 * 60);
+  return end <= nowMin;
+}
+
+/** Odpolední souhrn (dnešní nezapsaná doučování + zítřek) */
+function buildAfternoonItems(todayData, tomorrowData) {
+  const items = [];
+
+  for (const e of todayData.cal.filter(isUnrecorded)) {
+    items.push({ level: 'red', kind: 'tutoring', time: timeRange(e), text: `Nezapsané: ${e.title}`, sort: toMin(e.startTime) });
+  }
+
+  tomorrowData.school.filter(keepSchool).forEach(e => {
+    if (e.type === 'exam' && e.studyIntensity === 'home' && !e.isDone) items.push(schoolItem(e, 'yellow'));
+    else if (e.type === 'homework') items.push(schoolItem(e, e.isDone ? 'green' : 'yellow'));
+  });
+
+  for (const e of tomorrowData.cal) {
+    const sort = toMin(e.startTime);
+    if (e.category === 'tutoring') {
+      const status = e.tutoring?.status;
+      if (!status || status === 'unprepared') {
+        items.push({ level: 'yellow', kind: 'tutoring', time: timeRange(e), text: `Nepřipravené: ${e.title}`, sort });
+      }
+    } else if (e.category !== 'unavailable') {
+      items.push({ level: 'green', kind: 'event', time: timeRange(e), text: e.title, sort });
+    }
+  }
+  return items;
+}
+
+/** Kdy budu doma (minuty od půlnoci): odjezd autobusu + cesta, nejdřív 16:00 */
+function arrivalHome(cal) {
+  if (!app) return cfg.from;
+  const dep = app.computeDepartureHome(today, cal, timetable[today].changes);
+  if (!dep) return cfg.from;
+  const leave = toMin(dep.bus || dep.readyAt);
+  const arrival = Math.max(cfg.from, leave + BUS_RIDE_MIN);
+  console.log(`Odjezd ${dep.bus || 'žádný spoj'} (${app.PLACE_LABEL[dep.last.place]} do ${dep.last.end}) -> doma ${fromMin(arrival)}`);
+  return arrival;
 }
 
 const order = { red: 0, yellow: 1, green: 2, info: 3 };
 const dot = { red: '🔴', yellow: '🟡', green: '🟢', info: '🔵' };
-const dayLabel = new Intl.DateTimeFormat('cs-CZ', { timeZone: 'Europe/Prague', weekday: 'long', day: 'numeric', month: 'numeric' })
-  .format(new Date());
+const dayLabel = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat('cs-CZ', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'numeric' })
+    .format(new Date(Date.UTC(y, m - 1, d, 12)));
+};
 
 let created = 0;
+let waitMin = Infinity; // nejbližší příjezd domů, na který se ještě čeká (odpolední souhrn)
 for (const userId of users) {
   const docId = `${userId}_${today}_${type}`;
   const ref = db.collection('daily_summaries').doc(docId);
@@ -203,9 +294,27 @@ for (const userId of users) {
     continue;
   }
 
-  const built = buildItems(byUser.get(userId) || { cal: [], school: [] });
-  // Hlavní souhrn chronologicky, ranní podle naléhavosti (červené, pak žluté)
-  built.sort(cfg.chronological
+  let built;
+  let title;
+  if (type === 'afternoon') {
+    const todayData = dataFor(userId, today);
+    if (!force) {
+      const arrival = arrivalHome(todayData.cal);
+      if (nowMin < arrival) {
+        waitMin = Math.min(waitMin, arrival - nowMin);
+        console.log(`${docId}: ještě nejsem doma (příjezd ${fromMin(arrival)}).`);
+        continue;
+      }
+    }
+    built = buildAfternoonItems(todayData, dataFor(userId, tomorrow));
+    title = `${cfg.label} – zítra ${dayLabel(tomorrow)}`;
+  } else {
+    built = buildDayItems(dataFor(userId, today));
+    title = `${cfg.label} – ${dayLabel(today)}`;
+  }
+
+  // Hlavní souhrn chronologicky, ostatní podle naléhavosti (červené, žluté, zelené)
+  built.sort(type === 'main'
     ? (a, b) => a.sort - b.sort || order[a.level] - order[b.level]
     : (a, b) => order[a.level] - order[b.level] || a.sort - b.sort);
   const items = built.map(({ sort, ...rest }) => Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
@@ -214,9 +323,11 @@ for (const userId of users) {
 
   const lines = items.slice(0, 6).map(i => `${i.kind === 'departure' ? '' : dot[i.level] + ' '}${i.time ? i.time + ' ' : ''}${i.text}`);
   if (items.length > 6) lines.push(`… a ${items.length - 6} dalších`);
-  const empty = type === 'morning' ? 'Dnes nic, co by hořelo 🙂' : 'Dnes nemáš nic v plánu 🙂';
+  const empty = type === 'morning' ? 'Dnes nic, co by hořelo 🙂'
+    : type === 'main' ? 'Dnes nemáš nic v plánu 🙂'
+    : 'Na zítra nic nachystávat nemusíš 🙂';
   const sent = await sendToUser(userId, {
-    title: `${cfg.label} – ${dayLabel}`,
+    title,
     body: lines.length ? lines.join('\n') : empty,
     url: '/?view=souhrny',
     tag: `summary-${type}-${today}`,
@@ -224,4 +335,10 @@ for (const userId of users) {
   console.log(`${docId}: ${items.length} položek, oznámení na ${sent} zařízení.`);
 }
 console.log(`Hotovo: ${created} souhrnů (${cfg.label}).`);
+
+if (waitMin !== Infinity) {
+  // Workflow počká a spustí skript znovu (příjezd se přepočítá z aktuálních dat)
+  console.log(`WAIT_SECONDS=${waitMin * 60}`);
+  process.exit(3);
+}
 process.exit(0);

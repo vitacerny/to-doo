@@ -1,11 +1,18 @@
 name: Souhrny dne
 
 on:
-  # Ranní souhrn v 6:30 a hlavní souhrn v 8:00 pražského času, Po–So.
+  # Ranní souhrn v 6:30 a hlavní souhrn v 8:00 pražského času (Po–So),
+  # odpolední souhrn každý den, až dorazím domů (nejdřív 16:00).
+  #
   # HLAVNÍ SPOUŠTĚČ je externí cron (cron-job.org), který v 6:30 zavolá GitHub API
   #   POST /repos/vitacerny/to-doo/actions/workflows/summaries.yml/dispatches
   #   {"ref":"main","inputs":{"force":"false"}}
-  # Běh pošle ranní souhrn, počká do 8:00 a pošle hlavní souhrn (repo je veřejné, minuty Actions jsou zdarma).
+  # Běh pošle ranní souhrn, počká do 8:00, pošle hlavní souhrn a spustí odpolední běh.
+  # Odpolední běh čeká, až budu doma (příjezd se průběžně přepočítává). Jeden běh smí trvat max. 6 h,
+  # proto si při delším čekání sám spustí navazující běh. V sobotu po odeslání počká na neděli
+  # (v neděli cron-job.org nespouští, odpolední souhrn ale chodí každý den).
+  # Repo je veřejné, minuty Actions jsou zdarma.
+  #
   # GitHubí "schedule" níže je jen záloha – v praxi se spouští s mnohahodinovým zpožděním.
   # Skript sám hlídá časová okna a každý souhrn pošle jen jednou denně.
   schedule:
@@ -15,26 +22,32 @@ on:
   workflow_dispatch:
     inputs:
       type:
-        description: 'Který souhrn (auto = ranní, pak v 8:00 hlavní)'
+        description: 'Který souhrn (auto = ranní, v 8:00 hlavní, pak odpolední)'
         type: choice
         options:
           - auto
           - morning
           - main
+          - afternoon
         default: auto
       force:
         description: 'Vytvořit a poslat hned (i mimo plánovaný čas a i když už dnes byl)'
         type: boolean
         default: true
 
+# Odpolední běh má vlastní skupinu, aby neblokoval ranní běh dalšího dne
 concurrency:
-  group: daily-summaries
+  group: daily-summaries-${{ github.event.inputs.type == 'afternoon' && 'afternoon' || 'day' }}
   cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write # spuštění navazujícího odpoledního běhu (gh workflow run)
 
 jobs:
   summaries:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -57,27 +70,76 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
           TYPE: ${{ github.event.inputs.type || 'auto' }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.force == 'true' }}
         run: |
           FLAG=""
           if [ "$FORCE" = "true" ]; then FLAG="--force"; fi
+          START=$(date +%s)
+          MAX_RUN=$((5 * 3600 + 20 * 60)) # po této době předat čekání navazujícímu běhu
 
-          if [ "$TYPE" != "auto" ]; then
+          start_afternoon() {
+            gh workflow run summaries.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f type=afternoon -f force=false
+            echo "Spuštěn odpolední běh."
+          }
+
+          # Počká N sekund; když by běh trval moc dlouho, spustí navazující běh a skončí
+          wait_or_handover() {
+            local secs=$1
+            local elapsed=$(( $(date +%s) - START ))
+            if [ $(( elapsed + secs )) -gt "$MAX_RUN" ]; then
+              local rest=$(( MAX_RUN - elapsed )); [ "$rest" -gt 0 ] && sleep "$rest"
+              start_afternoon
+              exit 0
+            fi
+            echo "Čekám $secs s…"
+            sleep "$secs"
+          }
+
+          if [ "$TYPE" = "morning" ] || [ "$TYPE" = "main" ]; then
             node daily-summary.mjs --type "$TYPE" $FLAG
             exit 0
           fi
 
-          node daily-summary.mjs --type morning $FLAG
-
-          # Počkat do 8:00 pražského času (jen když je to do dvou hodin; při ručním testu se nečeká)
-          if [ -z "$FLAG" ]; then
-            target=$(TZ=Europe/Prague date -d 'today 08:00' +%s)
-            wait=$(( target - $(date +%s) ))
-            if [ "$wait" -gt 0 ] && [ "$wait" -lt 7200 ]; then
-              echo "Čekám $wait s na hlavní souhrn (8:00)…"
-              sleep "$wait"
+          if [ "$TYPE" = "auto" ]; then
+            node daily-summary.mjs --type morning $FLAG
+            # Počkat do 8:00 pražského času (jen když je to do dvou hodin; při ručním testu se nečeká)
+            if [ -z "$FLAG" ]; then
+              target=$(TZ=Europe/Prague date -d 'today 08:00' +%s)
+              wait=$(( target - $(date +%s) ))
+              if [ "$wait" -gt 0 ] && [ "$wait" -lt 7200 ]; then
+                echo "Čekám $wait s na hlavní souhrn (8:00)…"
+                sleep "$wait"
+              fi
             fi
+            node daily-summary.mjs --type main $FLAG
+            [ -z "$FLAG" ] && start_afternoon
+            exit 0
           fi
 
-          node daily-summary.mjs --type main $FLAG
+          # Odpolední souhrn
+          if [ -n "$FLAG" ]; then
+            node daily-summary.mjs --type afternoon --force
+            exit 0
+          fi
+          while true; do
+            set +e
+            OUT=$(node daily-summary.mjs --type afternoon); CODE=$?
+            set -e
+            echo "$OUT"
+            if [ "$CODE" = "3" ]; then
+              # Ještě nejsem doma: počkat (max. 15 min, příjezd se pak přepočítá)
+              secs=$(echo "$OUT" | sed -n 's/^WAIT_SECONDS=//p' | tail -1)
+              [ -z "$secs" ] && secs=900
+              [ "$secs" -gt 900 ] && secs=900
+              [ "$secs" -lt 60 ] && secs=60
+              wait_or_handover "$secs"
+            elif [ "$CODE" = "0" ] && [ "$(TZ=Europe/Prague date +%u)" = "6" ]; then
+              # Sobota: odpolední souhrn odeslán -> počkat na neděli (cron-job.org v neděli nespouští)
+              target=$(TZ=Europe/Prague date -d 'tomorrow 00:05' +%s)
+              wait_or_handover $(( target - $(date +%s) ))
+            else
+              exit "$CODE"
+            fi
+          done

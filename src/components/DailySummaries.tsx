@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { subscribeDailySummaries } from '../services/firestoreService';
 import { DailySummary, SummaryItem, SummaryLevel } from '../types';
 
-// Souhrny dne: ranní (6:30, Po–So), hlavní (8:00, Po–So) a odpolední (zatím nedefinovaný).
+// Souhrny dne: ranní (6:30, Po–So), hlavní (8:00, Po–So) a odpolední (po příjezdu domů, nejdřív 16:00, každý den).
 // Ranní souhrn připravuje GitHub Action (scripts/daily-summary.mjs) a ukládá do kolekce daily_summaries.
 
 const LEVELS: { level: SummaryLevel; dot: string; box: string }[] = [
@@ -21,7 +21,7 @@ const DOT: Record<SummaryLevel, string> = Object.fromEntries(LEVELS.map(l => [l.
 const SECTIONS: { type: DailySummary['type']; label: string; icon: React.ReactNode; info: string }[] = [
   { type: 'morning', label: 'Ranní souhrn', icon: <Sunrise className="w-4 h-4 text-amber-500" />, info: 'Připravuje se v 6:30 (kromě neděle).' },
   { type: 'main', label: 'Hlavní souhrn', icon: <Sun className="w-4 h-4 text-orange-500" />, info: 'Připravuje se v 8:00 (kromě neděle).' },
-  { type: 'afternoon', label: 'Odpolední souhrn', icon: <Sunset className="w-4 h-4 text-indigo-500" />, info: 'Zatím není nastavený.' },
+  { type: 'afternoon', label: 'Odpolední souhrn', icon: <Sunset className="w-4 h-4 text-indigo-500" />, info: 'Přijde, až dorazíš domů (nejdřív v 16:00), každý den.' },
 ];
 
 // grouped = podle barev (ranní souhrn); jinak jeden seznam v uloženém (chronologickém) pořadí
@@ -120,7 +120,7 @@ export const DailySummaries: React.FC = () => {
               )}
             </div>
             {summary ? (
-              <ItemList items={summary.items} grouped={sec.type === 'morning'} />
+              <ItemList items={summary.items} grouped={sec.type !== 'main'} />
             ) : (
               <p className="text-xs text-slate-400">
                 {sec.type !== 'afternoon' && isSunday ? 'V neděli se tento souhrn nepřipravuje.' : sec.info}
