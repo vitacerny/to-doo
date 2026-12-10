@@ -1413,7 +1413,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       {plannerSubTab === 'school' ? (
         <SchoolTimetable />
       ) : plannerSubTab === 'summaries' ? (
-        <DailySummaries events={events} />
+        <DailySummaries />
       ) : (
         <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-6">
       {/* Top Banner & Header */}
