@@ -143,11 +143,11 @@ export interface SchoolLessonEvent {
   pendingUpload?: boolean; // jen lokálně: ještě nepotvrzeno databází
 }
 
-export type SummaryLevel = 'red' | 'yellow' | 'green';
+export type SummaryLevel = 'red' | 'yellow' | 'green' | 'info'; // info = odjezd domů
 
 export interface SummaryItem {
   level: SummaryLevel;
-  kind: 'exam' | 'tutoring' | 'event';
+  kind: 'exam' | 'tutoring' | 'event' | 'departure';
   time?: string;
   text: string;
 }

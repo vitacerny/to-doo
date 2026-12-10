@@ -13,7 +13,10 @@ const LEVELS: { level: SummaryLevel; dot: string; box: string }[] = [
   { level: 'red', dot: 'bg-rose-500', box: 'bg-rose-50 border-rose-200 text-rose-900' },
   { level: 'yellow', dot: 'bg-amber-400', box: 'bg-amber-50 border-amber-200 text-amber-900' },
   { level: 'green', dot: 'bg-emerald-500', box: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
+  { level: 'info', dot: 'bg-sky-500', box: 'bg-sky-50 border-sky-200 text-sky-900' },
 ];
+
+const DOT: Record<SummaryLevel, string> = Object.fromEntries(LEVELS.map(l => [l.level, l.dot])) as Record<SummaryLevel, string>;
 
 const SECTIONS: { type: DailySummary['type']; label: string; icon: React.ReactNode; info: string }[] = [
   { type: 'morning', label: 'Ranní souhrn', icon: <Sunrise className="w-4 h-4 text-amber-500" />, info: 'Připravuje se v 6:30 (kromě neděle).' },
@@ -21,9 +24,23 @@ const SECTIONS: { type: DailySummary['type']; label: string; icon: React.ReactNo
   { type: 'afternoon', label: 'Odpolední souhrn', icon: <Sunset className="w-4 h-4 text-indigo-500" />, info: 'Zatím není nastavený.' },
 ];
 
-const ItemList: React.FC<{ items: SummaryItem[] }> = ({ items }) => {
+// grouped = podle barev (ranní souhrn); jinak jeden seznam v uloženém (chronologickém) pořadí
+const ItemList: React.FC<{ items: SummaryItem[]; grouped: boolean }> = ({ items, grouped }) => {
   if (items.length === 0) {
     return <p className="text-xs text-slate-400">Na tento den nic není.</p>;
+  }
+  if (!grouped) {
+    return (
+      <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+        {items.map((it, idx) => (
+          <div key={idx} className={`flex items-start gap-2 text-xs px-2.5 py-2 ${it.kind === 'departure' ? 'bg-sky-50 font-semibold text-sky-900' : 'text-slate-800'}`}>
+            <span className={`mt-1 w-2 h-2 rounded-full shrink-0 ${DOT[it.level] || 'bg-slate-300'}`} />
+            {it.time && <span className="font-bold tabular-nums shrink-0 min-w-[2.75rem]">{it.time}</span>}
+            <span className="min-w-0 break-words">{it.text}</span>
+          </div>
+        ))}
+      </div>
+    );
   }
   return (
     <div className="space-y-2">
@@ -103,7 +120,7 @@ export const DailySummaries: React.FC = () => {
               )}
             </div>
             {summary ? (
-              <ItemList items={summary.items} />
+              <ItemList items={summary.items} grouped={sec.type === 'morning'} />
             ) : (
               <p className="text-xs text-slate-400">
                 {sec.type !== 'afternoon' && isSunday ? 'V neděli se tento souhrn nepřipravuje.' : sec.info}

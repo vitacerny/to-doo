@@ -48,9 +48,9 @@ jobs:
           npm init -y > /dev/null
           npm install --no-audit --no-fund firebase-admin@12 web-push@3
 
-      # Parser změn v rozvrhu z aplikace (Bakaláři) zabalený pro Node – kvůli vynechání písemek na odpadlých hodinách
-      - name: Sestavení parseru suplování
-        run: npx --yes esbuild@0.25.12 src/services/suplovaniService.ts --bundle --platform=node --format=esm --outfile=scripts/suplovani.bundle.mjs
+      # Logika z aplikace (změny v rozvrhu z Bakalářů, odjezd domů) zabalená pro Node
+      - name: Sestavení sdílené logiky aplikace
+        run: npx --yes esbuild@0.25.12 src/services/serverBundle.ts --bundle --platform=node --format=esm --outfile=scripts/app.bundle.mjs
 
       - name: Souhrny
         working-directory: scripts
