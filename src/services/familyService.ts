@@ -1,0 +1,151 @@
+// Rodiny: admin (kdo založil rodinný účet) vytváří účty členů. Člen se přihlašuje kódem rodiny,
+// jménem a heslem. Firebase umí jen e-mail + heslo, proto se z kódu a jména sestaví interní
+// e-mail (člen ho nikdy nevidí). Heslo člena si admin ukládá, aby ho mohl připomenout.
+
+import { initializeApp, deleteApp, getApp } from 'firebase/app';
+import {
+  initializeAuth,
+  inMemoryPersistence,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  collection,
+  query,
+  where,
+  onSnapshot
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import { Family, FamilyMemberSecret, UserProfile } from '../types';
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // bez 0/O, 1/I
+const MEMBER_EMAIL_DOMAIN = 'rodina.to-doo.app';
+
+export const normalizeFamilyCode = (code: string) => code.trim().toUpperCase().replace(/\s+/g, '');
+
+/** Přihlašovací jméno -> bezpečná část e-mailu ('Anička' -> 'anicka') */
+export const usernameSlug = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/** Interní e-mail člena rodiny pro Firebase Auth */
+export const memberEmail = (familyCode: string, username: string) =>
+  `${usernameSlug(username)}.${normalizeFamilyCode(familyCode).toLowerCase()}@${MEMBER_EMAIL_DOMAIN}`;
+
+function randomCode(len = 6): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join('');
+}
+
+/** Založí rodinu pro admina (rodinný účet bez rodiny). Vrátí kód rodiny. */
+export async function createFamilyForAdmin(admin: UserProfile): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = randomCode();
+    const ref = doc(db, 'families', code);
+    if ((await getDoc(ref)).exists()) continue;
+    const family: Family = {
+      id: code,
+      name: `Rodina ${admin.displayName}`,
+      adminUid: admin.uid,
+      createdAt: new Date().toISOString()
+    };
+    await setDoc(ref, family);
+    await setDoc(doc(db, 'users', admin.uid), { familyId: code, familyRole: 'admin' }, { merge: true });
+    return code;
+  }
+  throw new Error('Nepodařilo se vygenerovat kód rodiny, zkuste to znovu.');
+}
+
+export function subscribeFamily(familyId: string, cb: (f: Family | null) => void) {
+  return onSnapshot(
+    doc(db, 'families', familyId),
+    snap => cb(snap.exists() ? ({ id: snap.id, ...snap.data() } as Family) : null),
+    err => { console.warn('Načtení rodiny selhalo:', err); cb(null); }
+  );
+}
+
+/** Profily všech členů rodiny (admin i členové) */
+export function subscribeFamilyProfiles(familyId: string, cb: (users: UserProfile[]) => void) {
+  return onSnapshot(
+    query(collection(db, 'users'), where('familyId', '==', familyId)),
+    snap => cb(snap.docs.map(d => d.data() as UserProfile)),
+    err => { console.warn('Načtení členů rodiny selhalo:', err); cb([]); }
+  );
+}
+
+/** Přihlašovací údaje členů – jen pro admina */
+export function subscribeMemberSecrets(familyId: string, cb: (list: FamilyMemberSecret[]) => void) {
+  return onSnapshot(
+    collection(db, 'families', familyId, 'members'),
+    snap => cb(snap.docs.map(d => d.data() as FamilyMemberSecret)),
+    err => { console.warn('Načtení údajů členů selhalo:', err); cb([]); }
+  );
+}
+
+export async function renameFamily(familyId: string, name: string): Promise<void> {
+  await setDoc(doc(db, 'families', familyId), { name }, { merge: true });
+}
+
+/**
+ * Admin vytvoří účet člena. Použije se oddělená instance Firebase, aby admin zůstal přihlášený.
+ */
+export async function createFamilyMember(
+  familyId: string,
+  username: string,
+  displayName: string,
+  password: string
+): Promise<void> {
+  const slug = usernameSlug(username);
+  if (!slug) throw new Error('Přihlašovací jméno musí obsahovat aspoň jedno písmeno nebo číslo.');
+  if (password.length < 6) throw new Error('Heslo musí mít aspoň 6 znaků.');
+
+  const secondary = initializeApp(getApp().options, `family-member-${Date.now()}`);
+  try {
+    const secAuth = initializeAuth(secondary, { persistence: inMemoryPersistence });
+    let cred;
+    try {
+      cred = await createUserWithEmailAndPassword(secAuth, memberEmail(familyId, username), password);
+    } catch (err: any) {
+      if (err?.code === 'auth/email-already-in-use') {
+        throw new Error(`V rodině už je člen s přihlašovacím jménem „${slug}“.`);
+      }
+      throw err;
+    }
+    const uid = cred.user.uid;
+    await updateProfile(cred.user, { displayName });
+
+    // 1) admin si uloží přihlašovací údaje (podle nich pravidla poznají, že účet do rodiny patří)
+    const secret: FamilyMemberSecret = {
+      uid,
+      username: slug,
+      displayName,
+      password,
+      createdAt: new Date().toISOString()
+    };
+    await setDoc(doc(db, 'families', familyId, 'members', uid), secret);
+
+    // 2) profil člena zapíše jeho vlastní (dočasně přihlášená) relace
+    const profile: UserProfile = {
+      uid,
+      email: memberEmail(familyId, username),
+      displayName,
+      accountType: 'family',
+      familyId,
+      familyRole: 'member',
+      username: slug
+    };
+    await setDoc(doc(getFirestore(secondary), 'users', uid), profile);
+    await signOut(secAuth);
+  } finally {
+    await deleteApp(secondary).catch(() => {});
+  }
+}

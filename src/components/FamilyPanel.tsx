@@ -1,0 +1,272 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Family, FamilyMemberSecret, UserProfile } from '../types';
+import {
+  subscribeFamily,
+  subscribeFamilyProfiles,
+  subscribeMemberSecrets,
+  createFamilyMember,
+  renameFamily,
+  usernameSlug
+} from '../services/familyService';
+
+const inputCls =
+  'w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent';
+
+const randomPassword = () => {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => chars[b % chars.length]).join('');
+};
+
+/**
+ * Záložka Rodina: admin vidí kód rodiny, členy i jejich hesla a přidává nové členy.
+ * Člen vidí, kdo je v rodině.
+ */
+export const FamilyPanel: React.FC = () => {
+  const { userProfile } = useAuth();
+  const familyId = userProfile?.familyId;
+  const isAdmin = userProfile?.familyRole === 'admin';
+
+  const [family, setFamily] = useState<Family | null>(null);
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [secrets, setSecrets] = useState<FamilyMemberSecret[]>([]);
+
+  useEffect(() => {
+    if (!familyId) return;
+    const unsubs = [subscribeFamily(familyId, setFamily), subscribeFamilyProfiles(familyId, setProfiles)];
+    if (isAdmin) unsubs.push(subscribeMemberSecrets(familyId, setSecrets));
+    return () => unsubs.forEach(u => u());
+  }, [familyId, isAdmin]);
+
+  const members = useMemo(() => {
+    const list = [...profiles];
+    // admin nahoře, pak podle jména
+    return list.sort((a, b) =>
+      (a.familyRole === 'admin' ? 0 : 1) - (b.familyRole === 'admin' ? 0 : 1) ||
+      (a.displayName || '').localeCompare(b.displayName || '', 'cs'));
+  }, [profiles]);
+  const secretByUid = useMemo(() => new Map(secrets.map(s => [s.uid, s])), [secrets]);
+
+  if (!familyId) {
+    return (
+      <div className="max-w-3xl mx-auto w-full p-6 flex items-center justify-center gap-2 text-sm text-slate-500">
+        <RefreshCw className="w-4 h-4 animate-spin" /> Zakládám vaši rodinu…
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-5">
+      <FamilyHeader family={family} familyId={familyId} isAdmin={isAdmin} />
+
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-3">
+        <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+          <Users className="w-4 h-4 text-indigo-600" /> Členové rodiny ({members.length})
+        </h2>
+        <ul className="divide-y divide-slate-100">
+          {members.map(m => (
+            <MemberRow
+              key={m.uid}
+              member={m}
+              secret={isAdmin ? secretByUid.get(m.uid) : undefined}
+              isMe={m.uid === userProfile?.uid}
+            />
+          ))}
+        </ul>
+        {!isAdmin && (
+          <p className="text-xs text-slate-500">Když zapomenete heslo, zeptejte se admina rodiny.</p>
+        )}
+      </div>
+
+      {isAdmin && <AddMemberForm familyId={familyId} />}
+    </div>
+  );
+};
+
+const FamilyHeader: React.FC<{ family: Family | null; familyId: string; isAdmin: boolean }> = ({ family, familyId, isAdmin }) => {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const save = async () => {
+    if (name.trim()) await renameFamily(familyId, name.trim());
+    setEditing(false);
+  };
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(familyId);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // schránka nemusí být dostupná
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-white flex items-center justify-center">
+          <Users className="w-5 h-5" />
+        </div>
+        {editing ? (
+          <div className="flex items-center gap-1.5">
+            <input value={name} onChange={e => setName(e.target.value)} className={inputCls} autoFocus />
+            <button onClick={save} className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer" title="Uložit"><Check className="w-4 h-4" /></button>
+            <button onClick={() => setEditing(false)} className="p-2 text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer" title="Zrušit"><X className="w-4 h-4" /></button>
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold text-slate-900 flex items-center gap-2 truncate">
+              {family?.name || 'Rodina'}
+              {isAdmin && (
+                <button
+                  onClick={() => { setName(family?.name || ''); setEditing(true); }}
+                  className="p-1 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                  title="Přejmenovat rodinu"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </h1>
+            <p className="text-xs text-slate-500">{isAdmin ? 'Jste admin této rodiny.' : 'Jste členem této rodiny.'}</p>
+          </div>
+        )}
+      </div>
+
+      {isAdmin && (
+        <div className="text-left sm:text-right">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Kód rodiny pro přihlášení</div>
+          <button
+            onClick={copyCode}
+            className="mt-0.5 inline-flex items-center gap-2 font-mono text-lg font-extrabold tracking-widest text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-lg cursor-pointer"
+            title="Zkopírovat kód"
+          >
+            {familyId}
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MemberRow: React.FC<{ member: UserProfile; secret?: FamilyMemberSecret; isMe: boolean }> = ({ member, secret, isMe }) => {
+  const [showPassword, setShowPassword] = useState(false);
+  return (
+    <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold uppercase shrink-0">
+        {(member.displayName || '?')[0]}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+          {member.displayName}
+          {member.familyRole === 'admin' && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 rounded-full">
+              <Crown className="w-3 h-3" /> admin
+            </span>
+          )}
+          {isMe && <span className="text-[10px] font-semibold text-slate-400">(vy)</span>}
+        </div>
+        {member.username && <div className="text-xs text-slate-500">jméno pro přihlášení: <span className="font-mono">{member.username}</span></div>}
+      </div>
+      {secret && (
+        <div className="flex items-center gap-1.5 text-xs">
+          <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+          <span className="font-mono text-slate-700 min-w-[5rem]">{showPassword ? secret.password : '••••••••'}</span>
+          <button
+            onClick={() => setShowPassword(v => !v)}
+            className="p-1 text-slate-400 hover:text-indigo-600 cursor-pointer"
+            title={showPassword ? 'Skrýt heslo' : 'Zobrazit heslo'}
+          >
+            {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      )}
+    </li>
+  );
+};
+
+const AddMemberForm: React.FC<{ familyId: string }> = ({ familyId }) => {
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [password, setPassword] = useState(randomPassword);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const effectiveUsername = usernameTouched ? username : usernameSlug(displayName);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setDone(null);
+    setBusy(true);
+    try {
+      await createFamilyMember(familyId, effectiveUsername, displayName.trim(), password);
+      setDone(`${displayName.trim()} se přihlásí kódem ${familyId}, jménem „${usernameSlug(effectiveUsername)}“ a heslem „${password}“.`);
+      setDisplayName('');
+      setUsername('');
+      setUsernameTouched(false);
+      setPassword(randomPassword());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-3">
+      <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+        <UserPlus className="w-4 h-4 text-indigo-600" /> Přidat člena rodiny
+      </h2>
+      {error && <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{error}</div>}
+      {done && <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-sm">Účet je vytvořený. {done}</div>}
+      <div className="grid sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Jméno</label>
+          <input required value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="např. Anička" className={inputCls} />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Jméno pro přihlášení</label>
+          <input
+            required
+            value={effectiveUsername}
+            onChange={e => { setUsername(e.target.value); setUsernameTouched(true); }}
+            placeholder="anicka"
+            autoCapitalize="none"
+            className={`${inputCls} font-mono`}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Heslo</label>
+          <div className="flex gap-1">
+            <input required minLength={6} value={password} onChange={e => setPassword(e.target.value)} className={`${inputCls} font-mono`} />
+            <button
+              type="button"
+              onClick={() => setPassword(randomPassword())}
+              className="px-2 text-slate-400 hover:text-indigo-600 cursor-pointer"
+              title="Vygenerovat jiné heslo"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">Heslo uvidíte v seznamu členů. Člen si ho sám změnit nemůže, když ho zapomene, zeptá se vás.</p>
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={busy}
+          className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg disabled:opacity-50 cursor-pointer"
+        >
+          <UserPlus className="w-4 h-4" />
+          {busy ? 'Vytvářím…' : 'Vytvořit účet člena'}
+        </button>
+      </div>
+    </form>
+  );
+};

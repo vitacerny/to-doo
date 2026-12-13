@@ -45,10 +45,46 @@ service cloud.firestore {
     // ---------- Uživatelé ----------
     // Seznam účtů čtou všichni přihlášení (přidávání členů do projektu a přiřazování úkolů).
     // Měnit smí každý jen svůj profil.
+    // Příslušnost k rodině si nikdo nepřipíše sám: admin musí být adminem té rodiny,
+    // člen musí mít záznam, který mu admin vytvořil (families/{id}/members/{uid}).
+    function validFamilyFields(uid) {
+      let d = request.resource.data;
+      let fid = d.get('familyId', null);
+      let unchanged = resource != null
+        && fid == resource.data.get('familyId', null)
+        && d.get('familyRole', null) == resource.data.get('familyRole', null);
+      return fid == null
+        || unchanged
+        || (d.get('familyRole', null) == 'admin'
+            && get(/databases/$(database)/documents/families/$(fid)).data.adminUid == uid)
+        || (d.get('familyRole', null) == 'member'
+            && exists(/databases/$(database)/documents/families/$(fid)/members/$(uid)));
+    }
+
     match /users/{uid} {
       allow read: if signedIn();
-      allow create, update: if isMe(uid) && request.resource.data.uid == uid;
+      allow create, update: if isMe(uid) && request.resource.data.uid == uid && validFamilyFields(uid);
       allow delete: if false;
+    }
+
+    // ---------- Rodiny ----------
+    // Id dokumentu = kód rodiny. Jméno rodiny vidí přihlášení (člen ho vidí po přihlášení),
+    // přihlašovací údaje členů (včetně hesel) jen admin.
+    function isFamilyAdmin(fid) {
+      return signedIn()
+        && get(/databases/$(database)/documents/families/$(fid)).data.adminUid == request.auth.uid;
+    }
+
+    match /families/{fid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.adminUid == request.auth.uid;
+      allow update: if signedIn() && resource.data.adminUid == request.auth.uid
+        && request.resource.data.adminUid == resource.data.adminUid;
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow read, write: if isFamilyAdmin(fid);
+      }
     }
 
     // ---------- Projekty ----------

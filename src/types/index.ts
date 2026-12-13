@@ -11,6 +11,26 @@ export interface UserProfile {
   //   null = nový osobní účet, který ještě třídu nezvolil.
   schoolClass?: SchoolClassRef | null;
   schoolGroups?: string[]; // zkratky skupin z rozvrhu Bakalářů (semináře, jazyky, TV …)
+  // Rodina (jen rodinný účet): admin = kdo rodinu založil, member = účet, který admin vytvořil
+  familyId?: string; // = kód rodiny (id dokumentu v kolekci families)
+  familyRole?: 'admin' | 'member';
+  username?: string; // přihlašovací jméno člena rodiny
+}
+
+export interface Family {
+  id: string; // kód rodiny, např. 'K7P2QX' (zadává se při přihlášení člena)
+  name: string;
+  adminUid: string;
+  createdAt: string;
+}
+
+// Přihlašovací údaje člena – čte je jen admin rodiny (families/{id}/members/{uid})
+export interface FamilyMemberSecret {
+  uid: string;
+  username: string;
+  displayName: string;
+  password: string;
+  createdAt: string;
 }
 
 export type AccountType = 'personal' | 'family';

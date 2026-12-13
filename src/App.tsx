@@ -5,6 +5,7 @@ import { Dashboard } from './components/Dashboard';
 import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
+import { FamilyPanel } from './components/FamilyPanel';
 import { Project, Section, Task, ChristmasGift, CalendarEvent } from './types';
 import { 
   subscribeProjects, 
@@ -14,12 +15,13 @@ import {
   subscribeCalendarEvents,
   SYNC_ERROR_EVENT
 } from './services/firestoreService';
-import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bell, BellOff } from 'lucide-react';
+import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bell, BellOff, Users } from 'lucide-react';
 import { getPushStatus, enablePush, disablePush, PushStatus } from './services/pushService';
 
 export const App: React.FC = () => {
   const { currentUser, userProfile, logout } = useAuth();
-  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas'>(() =>
+  const isFamily = userProfile?.accountType === 'family';
+  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
     new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'planner' : 'projects'
   );
@@ -167,6 +169,11 @@ export const App: React.FC = () => {
     setSelectedProject(null);
   };
 
+  const navigateToFamily = () => {
+    setCurrentModule('family');
+    setSelectedProject(null);
+  };
+
   const navigateToChristmas = () => {
     setCurrentModule('christmas');
     setSelectedProject(null);
@@ -199,7 +206,7 @@ export const App: React.FC = () => {
           </div>
 
             {/* Module Switcher Tabs */}
-            <nav className="order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid grid-cols-3 sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl">
+            <nav className={`order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid ${isFamily ? 'grid-cols-4' : 'grid-cols-3'} sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl`}>
               <button
                 onClick={navigateToProjects}
                 className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
@@ -243,6 +250,20 @@ export const App: React.FC = () => {
                   </span>
                 )}
               </button>
+
+              {isFamily && (
+                <button
+                  onClick={navigateToFamily}
+                  className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
+                    currentModule === 'family'
+                      ? 'bg-white text-purple-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 text-purple-600" />
+                  <span>Rodina</span>
+                </button>
+              )}
             </nav>
 
           {/* User profile & actions */}
@@ -294,7 +315,9 @@ export const App: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col">
-        {currentModule === 'christmas' ? (
+        {currentModule === 'family' && isFamily ? (
+          <FamilyPanel />
+        ) : currentModule === 'christmas' ? (
           <ChristmasGifts gifts={christmasGifts} />
         ) : currentModule === 'planner' ? (
           <PlannerCalendar

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { 
   User,
   onAuthStateChanged, 
@@ -12,6 +12,7 @@ import { doc, setDoc, getDoc, collection, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '../firebase';
 import { UserProfile, AccountType, SchoolClassRef } from '../types';
 import { applyProfileSchedule, ensureClassTimetable } from '../services/classTimetableService';
+import { createFamilyForAdmin, memberEmail } from '../services/familyService';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -24,6 +25,8 @@ interface AuthContextType {
   logout: () => Promise<void>;
   /** Uloží třídu a skupiny osobního účtu (rozvrh + suplování) */
   saveSchoolClass: (schoolClass: SchoolClassRef, groups: string[]) => Promise<void>;
+  /** Přihlášení člena rodiny (kód rodiny + jméno + heslo od admina) */
+  loginAsFamilyMember: (familyCode: string, username: string, pass: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -41,6 +44,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ensureClassTimetable(userProfile).catch(err => console.warn('Rozvrh třídy se nepodařilo načíst:', err));
     }
   }, [userProfile]);
+
+  // Kdo má rodinný účet a není členem cizí rodiny, je admin své rodiny – rodina se mu založí sama
+  const creatingFamily = useRef(false);
+  useEffect(() => {
+    const p = userProfile;
+    if (!p || p.accountType !== 'family' || p.familyId || p.familyRole === 'member' || creatingFamily.current) return;
+    if (!currentUser || currentUser.uid !== p.uid) return;
+    creatingFamily.current = true;
+    createFamilyForAdmin(p)
+      .then(code => setUserProfile(prev => (prev?.uid === p.uid ? { ...prev, familyId: code, familyRole: 'admin' } : prev)))
+      .catch(err => console.warn('Založení rodiny selhalo:', err))
+      .finally(() => { creatingFamily.current = false; });
+  }, [userProfile, currentUser]);
 
   // Sync all users for assignment
   useEffect(() => {
@@ -136,6 +152,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await signOut(auth);
   };
 
+  const loginAsFamilyMember = async (familyCode: string, username: string, pass: string) => {
+    try {
+      await signInWithEmailAndPassword(auth, memberEmail(familyCode, username), pass);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-email') {
+        throw new Error('Špatný kód rodiny, jméno nebo heslo. Správné údaje vám řekne admin rodiny.');
+      }
+      throw err;
+    }
+  };
+
   const saveSchoolClass = async (schoolClass: SchoolClassRef, groups: string[]) => {
     if (!currentUser || !userProfile) return;
     await setDoc(doc(db, 'users', currentUser.uid), { schoolClass, schoolGroups: groups }, { merge: true });
@@ -152,7 +180,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       register,
       loginAsGuest,
       logout,
-      saveSchoolClass
+      saveSchoolClass,
+      loginAsFamilyMember
     }}>
       {!loading && children}
     </AuthContext.Provider>
