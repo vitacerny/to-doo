@@ -19,8 +19,11 @@ import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bel
 import { getPushStatus, enablePush, disablePush, PushStatus } from './services/pushService';
 
 export const App: React.FC = () => {
-  const { currentUser, userProfile, logout } = useAuth();
-  const isFamily = userProfile?.accountType === 'family';
+  const { currentUser, userProfile, logout, createFamily } = useAuth();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [creatingFamily, setCreatingFamily] = useState(false);
+  // Záložka Rodina: rodinný účet, nebo osobní účet, který si založil rodinu (je jejím adminem)
+  const isFamily = userProfile?.accountType === 'family' || !!userProfile?.familyId;
   const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
     new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'planner' : 'projects'
@@ -174,6 +177,20 @@ export const App: React.FC = () => {
     setSelectedProject(null);
   };
 
+  const handleCreateFamily = async () => {
+    if (!confirm('Založit rodinu? Stanete se jejím adminem. Škola i všechna vaše data zůstanou, jak jsou.')) return;
+    setCreatingFamily(true);
+    try {
+      await createFamily();
+      setAccountMenuOpen(false);
+      navigateToFamily();
+    } catch (err) {
+      alert('Rodinu se nepodařilo založit: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setCreatingFamily(false);
+    }
+  };
+
   const navigateToChristmas = () => {
     setCurrentModule('christmas');
     setSelectedProject(null);
@@ -268,16 +285,53 @@ export const App: React.FC = () => {
 
           {/* User profile & actions */}
           <div className="flex items-center gap-1.5 sm:gap-4">
-            <div
-              className="flex items-center gap-2.5 bg-slate-100/70 p-1 sm:py-1.5 sm:px-3 rounded-full border border-slate-200/60"
-              title={userProfile?.displayName || userProfile?.email || ''}
-            >
-              <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold uppercase">
-                {(userProfile?.displayName || userProfile?.email || 'U')[0]}
-              </div>
-              <span className="hidden sm:inline text-xs font-semibold text-slate-700 truncate max-w-[180px]">
-                {userProfile?.displayName || userProfile?.email}
-              </span>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen(o => !o)}
+                className="flex items-center gap-2.5 bg-slate-100/70 hover:bg-slate-200/70 p-1 sm:py-1.5 sm:px-3 rounded-full border border-slate-200/60 cursor-pointer"
+                title={userProfile?.displayName || userProfile?.email || ''}
+              >
+                <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold uppercase">
+                  {(userProfile?.displayName || userProfile?.email || 'U')[0]}
+                </div>
+                <span className="hidden sm:inline text-xs font-semibold text-slate-700 truncate max-w-[180px]">
+                  {userProfile?.displayName || userProfile?.email}
+                </span>
+              </button>
+
+              {accountMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setAccountMenuOpen(false)} />
+                  <div className="absolute right-0 mt-2 w-72 z-50 bg-white rounded-xl border border-slate-200 shadow-lg p-4 space-y-3 text-sm">
+                    <div>
+                      <div className="font-bold text-slate-900 truncate">{userProfile?.displayName}</div>
+                      <div className="text-xs text-slate-500">
+                        {userProfile?.accountType === 'family' ? 'Rodinný účet' : 'Osobní účet'}
+                        {userProfile?.familyRole === 'admin' && ' · admin rodiny'}
+                        {userProfile?.familyRole === 'member' && ' · člen rodiny'}
+                      </div>
+                    </div>
+                    {!userProfile?.familyId && userProfile?.familyRole !== 'member' && (
+                      <div className="border-t border-slate-100 pt-3 space-y-2">
+                        <p className="text-xs text-slate-500">
+                          Založte rodinu: stanete se jejím adminem, budete moct vytvářet účty členům.
+                          Škola i všechna vaše data zůstanou, jak jsou.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={creatingFamily}
+                          onClick={handleCreateFamily}
+                          className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg disabled:opacity-50 cursor-pointer"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          {creatingFamily ? 'Zakládám…' : 'Založit rodinu'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             {pushStatus !== 'unsupported' && (

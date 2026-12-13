@@ -27,6 +27,8 @@ interface AuthContextType {
   saveSchoolClass: (schoolClass: SchoolClassRef, groups: string[]) => Promise<void>;
   /** Přihlášení člena rodiny (kód rodiny + jméno + heslo od admina) */
   loginAsFamilyMember: (familyCode: string, username: string, pass: string) => Promise<void>;
+  /** Osobní účet založí rodinu a stane se jejím adminem (škola i všechna data zůstávají) */
+  createFamily: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -164,6 +166,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const createFamily = async () => {
+    if (!userProfile || userProfile.familyId) return;
+    const code = await createFamilyForAdmin(userProfile);
+    setUserProfile(prev => (prev?.uid === userProfile.uid ? { ...prev, familyId: code, familyRole: 'admin' } : prev));
+  };
+
   const saveSchoolClass = async (schoolClass: SchoolClassRef, groups: string[]) => {
     if (!currentUser || !userProfile) return;
     await setDoc(doc(db, 'users', currentUser.uid), { schoolClass, schoolGroups: groups }, { merge: true });
@@ -181,7 +189,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       loginAsGuest,
       logout,
       saveSchoolClass,
-      loginAsFamilyMember
+      loginAsFamilyMember,
+      createFamily
     }}>
       {!loading && children}
     </AuthContext.Provider>
