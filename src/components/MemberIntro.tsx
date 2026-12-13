@@ -21,9 +21,10 @@ interface Step {
  */
 export const MemberIntro: React.FC<{
   hasGifts: boolean;
+  hasSummaries: boolean;
   familyName?: string;
   onGoTo: (m: AppModule) => void;
-}> = ({ hasGifts, familyName, onGoTo }) => {
+}> = ({ hasGifts, hasSummaries, familyName, onGoTo }) => {
   const { userProfile, updateMyProfile } = useAuth();
   const [step, setStep] = useState(0);
   const [closed, setClosed] = useState(false);
@@ -56,7 +57,9 @@ export const MemberIntro: React.FC<{
     {
       icon: <Newspaper className="w-6 h-6 text-indigo-600" />,
       title: 'Souhrny',
-      text: 'Ranní, hlavní a odpolední přehled dne. Zapneš je tlačítkem „Zapnout souhrny“, schválit je musí admin rodiny.',
+      text: hasSummaries
+        ? 'Ranní, hlavní a odpolední přehled dne. Souhrny už máš zapnuté – najdeš je tady.'
+        : 'Ranní, hlavní a odpolední přehled dne. Zapneš je tlačítkem „Zapnout souhrny“, schválit je musí admin rodiny.',
       module: 'planner',
       subTab: 'summaries',
     },
