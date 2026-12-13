@@ -170,6 +170,32 @@ export interface CalendarEvent {
   createdAt: string;
   updatedAt?: string; // ISO čas poslední ruční změny – při synchronizaci mezi zařízeními vyhrává novější verze
   pendingUpload?: boolean; // jen lokálně: vytvořeno na tomto zařízení a ještě nepotvrzeno databází
+  // Viditelnost v rodině: 'family' (výchozí, i u starších událostí) / 'private' = jen pro mě.
+  // Doučování vidí rodina vždy, ale jen jako obsazený čas a místo.
+  visibility?: EventVisibility;
+  // jen lokálně: událost jiného člena rodiny (jen ke čtení)
+  familyOwnerName?: string;
+}
+
+export type EventVisibility = 'family' | 'private';
+
+// Sdílená kopie události pro rodinu (kolekce family_calendar, id = `${ownerUid}_${eventId}`).
+// Zapisuje ji jen vlastník; u doučování obsahuje jen čas a místo.
+export interface FamilyCalendarEntry {
+  familyId: string;
+  ownerUid: string;
+  ownerName: string;
+  eventId: string;
+  kind: 'event' | 'busy';
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  title?: string;
+  description?: string;
+  color?: string;
+  category?: EventCategory;
+  isDone?: boolean;
+  place?: TutoringPlace; // jen u 'busy' (doučování)
 }
 
 export type SchoolEventItemType = 'exam' | 'oral_exam' | 'homework'; // písemka | zkoušení | domácí úkol

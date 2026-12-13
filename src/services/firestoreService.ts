@@ -747,6 +747,7 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
     tutoring: event.tutoring,
     recurringSeriesId: event.recurringSeriesId,
     isDone: event.isDone || false,
+    ...(event.visibility ? { visibility: event.visibility } : {}),
     createdAt: now,
     updatedAt: now,
     // dokud databáze záznam nepotvrdí, nesmí ho synchronizace považovat za smazaný jinde

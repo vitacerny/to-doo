@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
 import { AuthModal } from './components/AuthModal';
 import { Dashboard } from './components/Dashboard';
@@ -7,6 +7,7 @@ import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily } from './services/familyService';
+import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
 import { Family } from './types';
 import { Project, Section, Task, ChristmasGift, CalendarEvent } from './types';
 import { 
@@ -120,6 +121,32 @@ export const App: React.FC = () => {
     });
     return () => unsub();
   }, [currentUser]);
+
+  // Rodinný kalendář: sdílené kopie událostí všech členů (vlastní slouží k porovnání při zrcadlení)
+  const [familyCalendar, setFamilyCalendar] = useState<FamilyCalendarDoc[] | null>(null);
+  useEffect(() => {
+    if (!userProfile?.familyId) { setFamilyCalendar(null); return; }
+    return subscribeFamilyCalendar(userProfile.familyId, setFamilyCalendar);
+  }, [userProfile?.familyId]);
+
+  const familyEvents = useMemo(
+    () => (familyCalendar || []).filter(d => d.ownerUid !== currentUser?.uid).map(familyDocToEvent),
+    [familyCalendar, currentUser?.uid]
+  );
+
+  // Zrcadlení vlastních událostí do rodiny (s malým zpožděním, ať se nezapisuje při každém kliknutí)
+  const familySyncRunning = useRef(false);
+  useEffect(() => {
+    if (!userProfile?.familyId || !familyCalendar) return;
+    const t = setTimeout(() => {
+      if (familySyncRunning.current) return;
+      familySyncRunning.current = true;
+      syncFamilyCalendar(calendarEvents, userProfile, familyCalendar)
+        .catch(err => console.warn('Sdílení kalendáře s rodinou selhalo:', err))
+        .finally(() => { familySyncRunning.current = false; });
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [calendarEvents, familyCalendar, userProfile]);
 
   // Collect tasks from all projects to display deadlines in the calendar
   useEffect(() => {
@@ -388,6 +415,7 @@ export const App: React.FC = () => {
         ) : currentModule === 'planner' ? (
           <PlannerCalendar
             events={calendarEvents}
+            familyEvents={familyEvents}
             projectTasks={allProjectTasks}
             projects={projects}
           />

@@ -136,6 +136,18 @@ service cloud.firestore {
         && (resource == null || ownerUid == request.auth.uid || isFamilyAdmin(resource.data.familyId));
     }
 
+    // ---------- Rodinný kalendář (sdílené kopie událostí, id = ownerUid_eventId) ----------
+    // Čte celá rodina; zapisuje jen vlastník, a to jen do své rodiny.
+    // U doučování obsahuje kopie jen čas a místo – podrobnosti zůstávají v calendar_events.
+    match /family_calendar/{id} {
+      allow read: if signedIn() && resource.data.familyId == myFamilyId();
+      allow create, update: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.familyId == myFamilyId()
+        && id.matches(request.auth.uid + '_.*');
+      allow delete: if signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid);
+    }
+
     // ---------- Osobní data ----------
     match /calendar_events/{id} {
       allow read: if personalRead();

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation } from '../types';
+import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   createCalendarEvent, 
@@ -41,6 +41,8 @@ import {
   Trash2, 
   Edit3, 
   X,
+  Users,
+  Lock,
   CheckSquare,
   GraduationCap,
   MapPin,
@@ -62,6 +64,7 @@ interface PlannerProps {
   projectTasks: Task[];
   projects: Project[];
   onOpenTask?: (task: Task, project: Project) => void;
+  familyEvents?: CalendarEvent[]; // události ostatních členů rodiny (jen ke čtení)
 }
 
 type ViewMode = 'month' | 'week' | 'day';
@@ -194,7 +197,7 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
   }
 };
 
-export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects }) => {
+export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects, familyEvents = [] }) => {
   const { currentUser, userProfile } = useAuth();
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
@@ -250,6 +253,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [endTime, setEndTime] = useState('17:30');
   const [color, setColor] = useState('rose');
   const [category, setCategory] = useState<EventCategory>('tutoring');
+  // viditelnost v rodině (u doučování se nenastavuje – rodina vidí jen čas a místo)
+  const [visibility, setVisibility] = useState<EventVisibility>('family');
+  // detail události jiného člena rodiny (jen ke čtení)
+  const [viewingFamilyEvent, setViewingFamilyEvent] = useState<CalendarEvent | null>(null);
   const [saving, setSaving] = useState(false);
   const [collisionWarning, setCollisionWarning] = useState<string | null>(null);
 
@@ -416,6 +423,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setEndTime('17:30');
     setColor('indigo');
     setCategory('tutoring');
+    setVisibility('family');
     setStudentColor(''); // Žádný předem připravený student
     setTutoringType('company');
     setTutoringPlace('library');
@@ -439,11 +447,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // Otevře zobrazení detailu (pouze info + akční tlačítka)
   const handleOpenDetailModal = (ev: CalendarEvent, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (ev.familyOwnerName) {
+      setViewingFamilyEvent(ev);
+      return;
+    }
     setViewingEvent(ev);
   };
 
   const handleOpenEditModal = (ev: CalendarEvent, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (ev.familyOwnerName) return; // cizí událost se needituje
     setViewingEvent(null);
     setEditingEvent(ev);
     setTitle(ev.title);
@@ -453,6 +466,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setEndTime(ev.endTime || '17:30');
     setColor(ev.color || 'rose');
     setCategory(ev.category || 'event');
+    setVisibility(ev.visibility || 'family');
     setIsRecurring(false); // Edit single
     setCollisionWarning(null);
 
@@ -682,7 +696,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           endTime: endTime || undefined,
           color: finalColor,
           category,
-          tutoring: tutoringPayload
+          tutoring: tutoringPayload,
+          visibility: category === 'tutoring' ? undefined : visibility
         });
 
         // Kaskádové přeorganizování navazujících lekcí, pokud šlo o doučování nebo sérii
@@ -822,7 +837,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             category,
             tutoring: tutoringPayload,
             recurringSeriesId: seriesId,
-            isDone: false
+            isDone: false,
+            ...(category !== 'tutoring' ? { visibility } : {})
           });
         }
 
@@ -870,7 +886,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           category,
           tutoring: tutoringPayload,
           recurringSeriesId: matchedSeriesId,
-          isDone: false
+          isDone: false,
+          ...(category !== 'tutoring' ? { visibility } : {})
         });
 
         // Pokud jsme přidali jednorázové doučování pro studenta se střídáním, přeorganizujeme celou sérii
@@ -1250,6 +1267,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   };
 
   const handleDeleteEvent = async (id: string, e?: React.MouseEvent) => {
+    if (id.startsWith('fam_')) { e?.stopPropagation(); return; }
     e?.stopPropagation();
     if (!window.confirm('Opravdu chcete smazat tuto událost?')) return;
     try {
@@ -1318,6 +1336,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   };
 
   const handleToggleDone = async (ev: CalendarEvent, e: React.MouseEvent) => {
+    if (ev.familyOwnerName) { e.stopPropagation(); return; }
     e.stopPropagation();
     try {
       await updateCalendarEvent(ev.id, { isDone: !ev.isDone });
@@ -1356,7 +1375,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    events.forEach((ev) => {
+    [...events, ...familyEvents].forEach((ev) => {
       const arr = map.get(ev.date) || [];
       arr.push(ev);
       map.set(ev.date, arr);
@@ -1370,7 +1389,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       });
     });
     return map;
-  }, [events]);
+  }, [events, familyEvents]);
 
   const tasksByDate = useMemo(() => {
     const map = new Map<string, { task: Task; project?: Project }[]>();
@@ -2210,6 +2229,11 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     </div>
                   </div>
 
+                  {ev.familyOwnerName ? (
+                    <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1 shrink-0">
+                      <Users className="w-3.5 h-3.5" /> {ev.familyOwnerName}
+                    </span>
+                  ) : (
                   <div className="flex items-center gap-1">
                     <button
                       onClick={(e) => handleOpenEditModal(ev, e)}
@@ -2226,6 +2250,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
+                  )}
                 </div>
               );
             })}
@@ -2247,6 +2272,30 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       )}
 
       {/* DETAIL MODAL (Pouze zobrazení informací o hodině + tlačítka pro změnu stavu a úpravu) */}
+      {viewingFamilyEvent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setViewingFamilyEvent(null)}>
+          <div className="bg-white rounded-3xl max-w-sm w-full shadow-2xl border border-slate-200 p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5" /> {viewingFamilyEvent.familyOwnerName}
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900">{viewingFamilyEvent.title}</h3>
+              </div>
+              <button onClick={() => setViewingFamilyEvent(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" title="Zavřít">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-sm text-slate-600 space-y-1">
+              <div>{format(new Date(viewingFamilyEvent.date + 'T12:00:00'), 'EEEE d. M. yyyy', { locale: cs })}</div>
+              <div>{viewingFamilyEvent.startTime ? `${viewingFamilyEvent.startTime}${viewingFamilyEvent.endTime ? ' – ' + viewingFamilyEvent.endTime : ''}` : 'Celý den'}</div>
+              {viewingFamilyEvent.description && <p className="whitespace-pre-wrap">{viewingFamilyEvent.description}</p>}
+            </div>
+            <p className="text-[11px] text-slate-400">Událost jiného člena rodiny – upravit ji může jen on.</p>
+          </div>
+        </div>
+      )}
+
       {viewingEvent && (() => {
         const ev = viewingEvent;
         const tut = ev.tutoring;
@@ -3451,6 +3500,39 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
+              )}
+
+              {/* VIDITELNOST V RODINĚ (doučování vidí rodina vždy, ale jen jako obsazený čas a místo) */}
+              {userProfile?.familyId && (
+                category === 'tutoring' ? (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    Rodina uvidí jen obsazený čas a místo, ne žáka, předmět ani poznámky.
+                  </p>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Kdo událost uvidí</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([
+                        { key: 'family', label: 'Pro všechny', icon: <Users className="w-3.5 h-3.5" /> },
+                        { key: 'private', label: 'Jen pro mě', icon: <Lock className="w-3.5 h-3.5" /> },
+                      ] as const).map(opt => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setVisibility(opt.key)}
+                          className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                            visibility === opt.key
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                              : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                          }`}
+                        >
+                          {opt.icon}{opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
               )}
 
               {/* OPAKOVÁNÍ PRO BĚŽNÉ UDÁLOSTI (pokud není doučování) */}
