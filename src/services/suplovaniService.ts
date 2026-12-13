@@ -430,6 +430,18 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
       }
     }
 
+    // Bakaláři vrací jen aktuální týden a pár dní dopředu. Starší dny, které už máme uložené,
+    // si ponecháme, aby byly změny vidět i v minulých týdnech (nejvýš rok zpátky).
+    const earliestFetched = Math.min(...days.map(d => czDateToTime(d.date)).filter(t => t > 0));
+    const keepFrom = Date.now() - 366 * 86400000;
+    for (const old of getCachedSuplovani()?.days || []) {
+      const t = czDateToTime(old.date);
+      if (t > 0 && t < earliestFetched && t >= keepFrom && !seenDates.has(normalizeCzDate(old.date))) {
+        seenDates.add(normalizeCzDate(old.date));
+        days.push(old);
+      }
+    }
+
     // Dny seřadíme chronologicky
     days.sort((x, y) => czDateToTime(x.date) - czDateToTime(y.date));
 
