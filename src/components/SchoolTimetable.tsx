@@ -60,6 +60,7 @@ import {
   TimetableLesson
 } from '../data/schoolTimetable';
 import { ClassPicker } from './ClassPicker';
+import { FamilySchool } from './FamilySchool';
 import { needsClassChoice, usesBuiltInTimetable, ensureClassTimetable } from '../services/classTimetableService';
 import { UserProfile } from '../types';
 
@@ -155,6 +156,8 @@ export const SchoolTimetable: React.FC = () => {
     return () => window.removeEventListener(TIMETABLE_CHANGED_EVENT, onChange);
   }, []);
 
+  // V rodině: rozvrhy všech členů
+  if (userProfile?.familyId) return <FamilySchool />;
   if (needsClassChoice(userProfile)) return <ClassPicker />;
   if (changingClass) return <ClassPicker onCancel={() => setChangingClass(false)} />;
   // rozvrh zvolené třídy se ještě stahuje (zatím je aktivní výchozí 8.A)
@@ -169,7 +172,7 @@ export const SchoolTimetable: React.FC = () => {
   );
 };
 
-const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChangeClass }) => {
+export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnly?: boolean; ownerLabel?: string }> = ({ onChangeClass, readOnly, ownerLabel }) => {
   const { currentUser } = useAuth();
   const className = getActiveClassName();
   const userId = currentUser?.uid || 'guest';
@@ -201,11 +204,13 @@ const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChang
   const [newEventNote, setNewEventNote] = useState<string>('');
 
   useEffect(() => {
+    // písemky a úkoly patří jen k vlastnímu rozvrhu
+    if (readOnly) return;
     const unsubscribe = subscribeSchoolEvents(userId, (events) => {
       setSchoolEvents(events);
     });
     return () => unsubscribe();
-  }, [userId]);
+  }, [userId, readOnly]);
 
   // Stav pro online suplování z ghb.bakalari.cz (více dnů dopředu)
   const [substitutionData, setSubstitutionData] = useState<MultiDaySubstitutionResult | null>(() => {
@@ -303,7 +308,7 @@ const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChang
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-                <span>Školní rozvrh</span>
+                <span>{ownerLabel ? `Rozvrh – ${ownerLabel}` : 'Školní rozvrh'}</span>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700">
                   {className === '8.A' && !onChangeClass ? '8.A (Oktáva)' : className}
                 </span>
@@ -874,7 +879,8 @@ const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChang
 
               {/* Scrollovatelný obsah */}
               <div className="p-5 space-y-4 text-xs overflow-y-auto">
-                {/* SEKCE: Písemky, zkoušení a úkoly */}
+                {/* SEKCE: Písemky, zkoušení a úkoly (jen u vlastního rozvrhu) */}
+                {!readOnly && (
                 <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="font-extrabold text-slate-900 flex items-center gap-1.5 text-xs">
@@ -1123,6 +1129,7 @@ const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChang
                     </form>
                   )}
                 </div>
+                )}
 
                 {/* ZÁKLADNÍ ÚDAJE O HODINĚ */}
                 <div className="space-y-2">

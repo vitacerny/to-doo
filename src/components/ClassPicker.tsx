@@ -5,20 +5,28 @@ import { SchoolClassRef } from '../types';
 import {
   fetchClassList,
   fetchClassTimetable,
-  getGroupOptions,
-  ClassGroupOption
+  getGroupQuestions,
+  GroupQuestion
 } from '../services/classTimetableService';
 
 /**
- * Volba třídy (a skupin) pro osobní účet – podle ní se načte rozvrh a suplování z Bakalářů.
- * Nový osobní účet ji musí projít, než uvidí rozvrh.
+ * Volba třídy a skupin – podle ní se načte rozvrh a suplování z Bakalářů.
+ * Skupiny se vybírají formou otázek: skupiny ve stejné hodině jsou alternativy
+ * („SCM1, nebo SCM2?“, „který seminář v bloku G?“).
+ * Bez onSave se volba uloží do profilu přihlášeného (osobní účet mimo rodinu).
  */
-export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) => {
+export const ClassPicker: React.FC<{
+  onCancel?: () => void;
+  onSave?: (cls: SchoolClassRef, groups: string[]) => Promise<void>;
+  initialClassId?: string;
+  initialGroups?: string[];
+  title?: string;
+}> = ({ onCancel, onSave, initialClassId, initialGroups, title }) => {
   const { userProfile, saveSchoolClass } = useAuth();
   const [classes, setClasses] = useState<SchoolClassRef[] | null>(null);
-  const [classId, setClassId] = useState<string>(userProfile?.schoolClass?.id || '');
-  const [groupOptions, setGroupOptions] = useState<ClassGroupOption[] | null>(null);
-  const [groups, setGroups] = useState<Set<string>>(new Set(userProfile?.schoolGroups || []));
+  const [classId, setClassId] = useState<string>(initialClassId ?? userProfile?.schoolClass?.id ?? '');
+  const [questions, setQuestions] = useState<GroupQuestion[] | null>(null);
+  const [groups, setGroups] = useState<Set<string>>(new Set(initialGroups ?? userProfile?.schoolGroups ?? []));
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,33 +41,36 @@ export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) =
   };
   useEffect(loadClasses, []);
 
-  // Po výběru třídy stáhneme její rozvrh, abychom mohli nabídnout skupiny
+  // Po výběru třídy stáhneme její rozvrh, abychom se mohli zeptat na skupiny
   useEffect(() => {
     if (!classId) {
-      setGroupOptions(null);
+      setQuestions(null);
       return;
     }
     let cancelled = false;
     setError(null);
     setLoading(true);
-    setGroupOptions(null);
+    setQuestions(null);
     fetchClassTimetable(classId)
       .then(raw => {
         if (cancelled) return;
-        const opts = getGroupOptions(raw);
-        setGroupOptions(opts);
+        const qs = getGroupQuestions(raw);
+        setQuestions(qs);
         // při změně třídy zahodíme skupiny, které v ní nejsou
-        setGroups(prev => new Set([...prev].filter(g => opts.some(o => o.group === g))));
+        const known = new Set(qs.flatMap(q => q.options.map(o => o.group)));
+        setGroups(prev => new Set([...prev].filter(g => known.has(g))));
       })
       .catch(err => !cancelled && setError(err instanceof Error ? err.message : String(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
   }, [classId]);
 
-  const toggleGroup = (g: string) =>
+  /** Vybere v otázce jednu možnost (nebo žádnou) */
+  const choose = (q: GroupQuestion, group: string | null) =>
     setGroups(prev => {
       const next = new Set(prev);
-      if (next.has(g)) next.delete(g); else next.add(g);
+      q.options.forEach(o => next.delete(o.group));
+      if (group) next.add(group);
       return next;
     });
 
@@ -68,7 +79,9 @@ export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) =
     if (!cls) return;
     setSaving(true);
     try {
-      await saveSchoolClass(cls, [...groups].sort());
+      const chosen = [...groups].sort();
+      if (onSave) await onSave(cls, chosen);
+      else await saveSchoolClass(cls, chosen);
       onCancel?.();
     } catch (err) {
       setError('Uložení se nepodařilo: ' + (err instanceof Error ? err.message : String(err)));
@@ -85,8 +98,8 @@ export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) =
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Zvolte svou třídu</h2>
-            <p className="text-xs text-slate-500">Podle ní se načte rozvrh a změny v rozvrhu (suplování) z Bakalářů.</p>
+            <h2 className="text-lg font-extrabold text-slate-900">{title || 'Zvolte svou třídu'}</h2>
+            <p className="text-xs text-slate-500">Podle třídy se načte rozvrh a změny v rozvrhu (suplování) z Bakalářů.</p>
           </div>
         </div>
 
@@ -130,37 +143,69 @@ export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) =
         </div>
 
         {classId && (
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
-              Skupiny, do kterých chodíte
-            </label>
-            <p className="text-xs text-slate-500 mb-2">
-              Hodiny celé třídy jsou v rozvrhu vždy. Zaškrtněte semináře, jazyky a další skupiny, které máte vy.
-            </p>
-            {groupOptions ? (
-              groupOptions.length === 0 ? (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">Skupiny</label>
+              <p className="text-xs text-slate-500">
+                Hodiny celé třídy jsou v rozvrhu vždy. U každé otázky vyberte, kam chodíte.
+              </p>
+            </div>
+            {questions ? (
+              questions.length === 0 ? (
                 <p className="text-sm text-slate-500">Třída nemá žádné skupiny.</p>
               ) : (
-                <div className="grid sm:grid-cols-2 gap-1.5 max-h-80 overflow-y-auto pr-1">
-                  {groupOptions.map(o => (
-                    <label
-                      key={o.group}
-                      className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition ${
-                        groups.has(o.group) ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={groups.has(o.group)}
-                        onChange={() => toggleGroup(o.group)}
-                        className="mt-0.5"
-                      />
-                      <span>
-                        <span className="font-bold text-slate-800">{o.subjects.join(', ')}</span>{' '}
-                        <span className="text-slate-500">· {o.label}</span>
-                      </span>
-                    </label>
-                  ))}
+                <div className="space-y-2.5 max-h-[28rem] overflow-y-auto pr-1">
+                  {questions.map(q => {
+                    const selected = q.options.find(o => groups.has(o.group))?.group ?? null;
+                    return (
+                      <div key={q.key} className="border border-slate-200 rounded-xl p-3">
+                        <div className="text-[11px] font-semibold text-slate-500 mb-1.5">{q.when}</div>
+                        {q.single ? (
+                          <label className="flex items-center gap-2 text-sm cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!selected}
+                              onChange={e => choose(q, e.target.checked ? q.options[0].group : null)}
+                            />
+                            <span>
+                              Chodím na <strong>{q.options[0].subjects.join(', ')}</strong>{' '}
+                              <span className="text-slate-500">({q.options[0].label})</span>
+                            </span>
+                          </label>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {q.options.map(o => (
+                              <button
+                                key={o.group}
+                                type="button"
+                                onClick={() => choose(q, o.group)}
+                                title={o.label}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs transition cursor-pointer ${
+                                  selected === o.group
+                                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700 font-bold'
+                                    : 'border-slate-300 text-slate-700 hover:border-slate-400'
+                                }`}
+                              >
+                                <span className="font-bold">{o.group}</span>{' '}
+                                <span className="text-slate-500">{o.subjects.join('/')}</span>
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => choose(q, null)}
+                              className={`px-2.5 py-1.5 rounded-lg border text-xs transition cursor-pointer ${
+                                selected === null
+                                  ? 'border-slate-500 bg-slate-100 text-slate-700 font-bold'
+                                  : 'border-slate-200 text-slate-500 hover:border-slate-400'
+                              }`}
+                            >
+                              nic z toho
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )
             ) : (
@@ -185,11 +230,11 @@ export const ClassPicker: React.FC<{ onCancel?: () => void }> = ({ onCancel }) =
           <button
             type="button"
             onClick={handleSave}
-            disabled={!classId || !groupOptions || saving}
+            disabled={!classId || !questions || saving}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg disabled:opacity-50 cursor-pointer"
           >
             <Check className="w-4 h-4" />
-            {saving ? 'Ukládám…' : 'Uložit a zobrazit rozvrh'}
+            {saving ? 'Ukládám…' : 'Uložit rozvrh'}
           </button>
         </div>
       </div>

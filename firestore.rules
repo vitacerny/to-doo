@@ -118,6 +118,24 @@ service cloud.firestore {
         && request.resource.data.projectId == resource.data.projectId;
     }
 
+    // Rodina přihlášeného (z jeho profilu)
+    function myFamilyId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('familyId', null);
+    }
+
+    // ---------- Rozvrhy členů rodiny (id = uid člena, každý nejvýš jeden) ----------
+    // Vidí je celá rodina; zakládá a mění je člen sám, nebo admin rodiny.
+    match /family_timetables/{ownerUid} {
+      allow read: if signedIn() && resource.data.familyId == myFamilyId();
+      allow create, update: if signedIn()
+        && request.resource.data.familyId == myFamilyId()
+        && request.resource.data.ownerUid == ownerUid
+        && (ownerUid == request.auth.uid || isFamilyAdmin(request.resource.data.familyId))
+        && get(/databases/$(database)/documents/users/$(ownerUid)).data.get('familyId', null) == request.resource.data.familyId;
+      allow delete: if signedIn()
+        && (resource == null || ownerUid == request.auth.uid || isFamilyAdmin(resource.data.familyId));
+    }
+
     // ---------- Osobní data ----------
     match /calendar_events/{id} {
       allow read: if personalRead();

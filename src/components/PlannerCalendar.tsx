@@ -200,14 +200,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const hasSchool = userProfile?.accountType !== 'family';
   // Rozvrh je k dispozici: původní účet (8.A), nebo už načtený rozvrh zvolené třídy
   const scheduleReady = hasSchool && (usesBuiltInTimetable(userProfile) || !!getActiveCacheId());
+  // Záložka Škola: osobní účet, nebo kdokoli v rodině (rozvrhy všech členů)
+  const showSchoolTab = hasSchool || !!userProfile?.familyId;
   // Podzáložky v sekci Kalendář: 'school' (1. škola) a 'planner' (2. osobní plánovač & doučování)
   // 'summaries' (3. souhrny) – otevře se i z oznámení přes odkaz ?view=souhrny
   const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner' | 'summaries'>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : hasSchool ? 'school' : 'planner'
+    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : showSchoolTab ? 'school' : 'planner'
   );
   useEffect(() => {
-    if (!hasSchool && plannerSubTab === 'school') setPlannerSubTab('planner');
-  }, [hasSchool, plannerSubTab]);
+    if (!showSchoolTab && plannerSubTab === 'school') setPlannerSubTab('planner');
+  }, [showSchoolTab, plannerSubTab]);
 
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -1394,12 +1396,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       {/* Podzáložky v záložce Kalendář & Plánovač: 1. Škola, 2. Plánovač & Doučování, 3. Souhrny */}
       <div className="bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between">
-          <div className={`grid ${hasSchool ? 'grid-cols-3' : 'grid-cols-2'} sm:flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto`}>
+          <div className={`grid ${showSchoolTab ? 'grid-cols-3' : 'grid-cols-2'} sm:flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto`}>
             {([
               { key: 'school', icon: <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '1. Škola (Rozvrh)', short: 'Škola' },
               { key: 'planner', icon: <CalendarIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '2. Plánovač & Doučování', short: 'Plánovač' },
               { key: 'summaries', icon: <ListChecks className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '3. Souhrny', short: 'Souhrny' },
-            ] as const).filter(tab => hasSchool || tab.key !== 'school').map(tab => (
+            ] as const).filter(tab => showSchoolTab || tab.key !== 'school').map(tab => (
               <button
                 key={tab.key}
                 type="button"
@@ -1418,7 +1420,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           </div>
 
           <div className="hidden md:block text-xs font-semibold text-slate-400">
-            {plannerSubTab === 'school' ? (userProfile?.schoolClass === null ? 'Zvolte třídu' : `Třída ${userProfile?.schoolClass?.name || '8.A'} • Bakaláři`) : plannerSubTab === 'planner' ? 'Kalendář aktivit a doučování' : 'Ranní, hlavní a odpolední souhrn'}
+            {plannerSubTab === 'school' ? (userProfile?.familyId ? 'Rozvrhy rodiny • Bakaláři' : userProfile?.schoolClass === null ? 'Zvolte třídu' : `Třída ${userProfile?.schoolClass?.name || '8.A'} • Bakaláři`) : plannerSubTab === 'planner' ? 'Kalendář aktivit a doučování' : 'Ranní, hlavní a odpolední souhrn'}
           </div>
         </div>
       </div>

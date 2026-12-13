@@ -25,6 +25,19 @@ export interface Family {
   giftsMembers?: string[]; // členové, kterým admin zapnul záložku Dárky (admin ji má vždy)
 }
 
+// Rozvrh člena rodiny (kolekce family_timetables, id dokumentu = uid člena; každý má nejvýš jeden)
+export interface FamilyTimetable {
+  ownerUid: string;
+  ownerName: string;
+  familyId: string;
+  builtIn?: boolean; // ručně opsaný rozvrh 8.A původního účtu (admin)
+  classId?: string;
+  className: string;
+  groups: string[];
+  createdBy: string;
+  updatedAt: string;
+}
+
 // Přihlašovací údaje člena – čte je jen admin rodiny (families/{id}/members/{uid})
 export interface FamilyMemberSecret {
   uid: string;

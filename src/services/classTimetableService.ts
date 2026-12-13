@@ -157,6 +157,65 @@ export function getGroupOptions(raw: ClassTimetableRaw): ClassGroupOption[] {
   return [...map.values()].sort((x, y) => x.subjects[0].localeCompare(y.subjects[0]) || x.group.localeCompare(y.group));
 }
 
+/**
+ * Otázka na skupiny: skupiny, které se učí ve stejnou hodinu, jsou alternativy
+ * (např. „S1, nebo S2?“, „který seminář v bloku G?“). Skupina, která alternativu nemá,
+ * je otázka ano/ne.
+ */
+export interface GroupQuestion {
+  key: string;
+  when: string; // např. „Po 1., 2. h · St 5. h“
+  options: ClassGroupOption[];
+  single: boolean; // jen jedna skupina -> zaškrtávátko
+}
+
+const DAY_SHORT = ['', 'Po', 'Út', 'St', 'Čt', 'Pá'];
+
+export function getGroupQuestions(raw: ClassTimetableRaw): GroupQuestion[] {
+  const optionsByGroup = new Map(getGroupOptions(raw).map(o => [o.group, o]));
+  // slot (den, hodina, týden) -> skupiny, které v něm mají hodinu
+  const slots = new Map<string, { day: number; period: number; groups: Set<string> }>();
+  for (const a of raw.atoms) {
+    if (!a.group) continue;
+    const key = `${a.day}-${a.period}-${a.weekType || ''}`;
+    const slot = slots.get(key) || { day: a.day, period: a.period, groups: new Set<string>() };
+    slot.groups.add(a.group);
+    slots.set(key, slot);
+  }
+  // stejné sady skupin spojíme (např. dvouhodinový seminář)
+  const sets = new Map<string, { groups: string[]; when: { day: number; period: number }[] }>();
+  for (const slot of slots.values()) {
+    const groups = [...slot.groups].sort();
+    const key = groups.join('|');
+    const entry = sets.get(key) || { groups, when: [] };
+    entry.when.push({ day: slot.day, period: slot.period });
+    sets.set(key, entry);
+  }
+  // sada, která je podmnožinou jiné, je zbytečná (odpověď už je v té větší)
+  const all = [...sets.values()];
+  const kept = all.filter(s => !all.some(o => o !== s && o.groups.length > s.groups.length && s.groups.every(g => o.groups.includes(g))));
+
+  return kept
+    .map(s => {
+      const when = [...s.when].sort((x, y) => x.day - y.day || x.period - y.period);
+      const byDay = new Map<number, number[]>();
+      for (const w of when) {
+        const list = byDay.get(w.day) || [];
+        if (!list.includes(w.period)) list.push(w.period);
+        byDay.set(w.day, list);
+      }
+      return {
+        key: s.groups.join('|'),
+        when: [...byDay.entries()].map(([d, ps]) => `${DAY_SHORT[d]} ${ps.map(p => `${p}.`).join(', ')} h`).join(' · '),
+        options: s.groups.map(g => optionsByGroup.get(g)!).filter(Boolean),
+        single: s.groups.length === 1,
+        sortKey: when[0].day * 100 + when[0].period
+      };
+    })
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .map(({ sortKey: _s, ...q }) => q);
+}
+
 /** Rozvrh studenta: hodiny celé třídy + jeho skupiny */
 export function buildTimetable(raw: ClassTimetableRaw, className: string, groups: string[]): WeekTimetable {
   const chosen = new Set(groups);
@@ -203,7 +262,7 @@ export const usesBuiltInTimetable = (p: UserProfile | null) =>
 export const needsClassChoice = (p: UserProfile | null) =>
   !!p && p.accountType !== 'family' && p.schoolClass === null;
 
-const cacheIdFor = (cls: SchoolClassRef, groups: string[]) => `${cls.id}_${[...groups].sort().join('+')}`;
+export const cacheIdFor = (cls: SchoolClassRef, groups: string[]) => `${cls.id}_${[...groups].sort().join('+')}`;
 
 /**
  * Nastaví aktivní rozvrh podle profilu. Vrátí false, pokud rozvrh zvolené třídy
