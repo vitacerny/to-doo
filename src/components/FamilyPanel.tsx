@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy } from 'lucide-react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Family, FamilyMemberSecret, UserProfile } from '../types';
 import {
@@ -8,6 +8,7 @@ import {
   subscribeMemberSecrets,
   createFamilyMember,
   renameFamily,
+  setMemberGifts,
   usernameSlug
 } from '../services/familyService';
 
@@ -71,6 +72,10 @@ export const FamilyPanel: React.FC = () => {
               member={m}
               secret={isAdmin ? secretByUid.get(m.uid) : undefined}
               isMe={m.uid === userProfile?.uid}
+              gifts={m.familyRole === 'admin' || !!family?.giftsMembers?.includes(m.uid)}
+              onToggleGifts={isAdmin && m.familyRole !== 'admin'
+                ? (on) => setMemberGifts(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
+                : undefined}
             />
           ))}
         </ul>
@@ -135,8 +140,8 @@ const FamilyHeader: React.FC<{ family: Family | null; familyId: string; isAdmin:
         )}
       </div>
 
-      {isAdmin && (
-        <div className="text-left sm:text-right">
+      {/* kód rodiny vidí všichni členové */}
+      <div className="text-left sm:text-right">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Kód rodiny pro přihlášení</div>
           <button
             onClick={copyCode}
@@ -147,12 +152,17 @@ const FamilyHeader: React.FC<{ family: Family | null; familyId: string; isAdmin:
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           </button>
         </div>
-      )}
     </div>
   );
 };
 
-const MemberRow: React.FC<{ member: UserProfile; secret?: FamilyMemberSecret; isMe: boolean }> = ({ member, secret, isMe }) => {
+const MemberRow: React.FC<{
+  member: UserProfile;
+  secret?: FamilyMemberSecret;
+  isMe: boolean;
+  gifts: boolean;
+  onToggleGifts?: (on: boolean) => void;
+}> = ({ member, secret, isMe, gifts, onToggleGifts }) => {
   const [showPassword, setShowPassword] = useState(false);
   return (
     <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -171,6 +181,12 @@ const MemberRow: React.FC<{ member: UserProfile; secret?: FamilyMemberSecret; is
         </div>
         {member.username && <div className="text-xs text-slate-500">jméno pro přihlášení: <span className="font-mono">{member.username}</span></div>}
       </div>
+      {onToggleGifts && (
+        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Záložka Vánoční dárky">
+          <input type="checkbox" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
+          <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
+        </label>
+      )}
       {secret && (
         <div className="flex items-center gap-1.5 text-xs">
           <KeyRound className="w-3.5 h-3.5 text-slate-400" />
@@ -193,6 +209,7 @@ const AddMemberForm: React.FC<{ familyId: string }> = ({ familyId }) => {
   const [username, setUsername] = useState('');
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [password, setPassword] = useState(randomPassword);
+  const [giftsEnabled, setGiftsEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -205,12 +222,13 @@ const AddMemberForm: React.FC<{ familyId: string }> = ({ familyId }) => {
     setDone(null);
     setBusy(true);
     try {
-      await createFamilyMember(familyId, effectiveUsername, displayName.trim(), password);
+      await createFamilyMember(familyId, effectiveUsername, displayName.trim(), password, giftsEnabled);
       setDone(`${displayName.trim()} se přihlásí kódem ${familyId}, jménem „${usernameSlug(effectiveUsername)}“ a heslem „${password}“.`);
       setDisplayName('');
       setUsername('');
       setUsernameTouched(false);
       setPassword(randomPassword());
+      setGiftsEnabled(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -256,6 +274,10 @@ const AddMemberForm: React.FC<{ familyId: string }> = ({ familyId }) => {
           </div>
         </div>
       </div>
+      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+        <input type="checkbox" checked={giftsEnabled} onChange={e => setGiftsEnabled(e.target.checked)} />
+        <Gift className="w-4 h-4 text-rose-500" /> Může používat záložku Vánoční dárky
+      </label>
       <p className="text-xs text-slate-500">Heslo uvidíte v seznamu členů. Člen si ho sám změnit nemůže, když ho zapomene, zeptá se vás.</p>
       <div className="flex justify-end">
         <button

@@ -18,7 +18,10 @@ import {
   collection,
   query,
   where,
-  onSnapshot
+  onSnapshot,
+  updateDoc,
+  arrayUnion,
+  arrayRemove
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Family, FamilyMemberSecret, UserProfile } from '../types';
@@ -91,6 +94,13 @@ export function subscribeMemberSecrets(familyId: string, cb: (list: FamilyMember
   );
 }
 
+/** Admin zapne / vypne členovi záložku Dárky */
+export async function setMemberGifts(familyId: string, uid: string, enabled: boolean): Promise<void> {
+  await updateDoc(doc(db, 'families', familyId), {
+    giftsMembers: enabled ? arrayUnion(uid) : arrayRemove(uid)
+  });
+}
+
 export async function renameFamily(familyId: string, name: string): Promise<void> {
   await setDoc(doc(db, 'families', familyId), { name }, { merge: true });
 }
@@ -102,7 +112,8 @@ export async function createFamilyMember(
   familyId: string,
   username: string,
   displayName: string,
-  password: string
+  password: string,
+  giftsEnabled = false
 ): Promise<void> {
   const slug = usernameSlug(username);
   if (!slug) throw new Error('Přihlašovací jméno musí obsahovat aspoň jedno písmeno nebo číslo.');
@@ -145,6 +156,7 @@ export async function createFamilyMember(
     };
     await setDoc(doc(getFirestore(secondary), 'users', uid), profile);
     await signOut(secAuth);
+    if (giftsEnabled) await setMemberGifts(familyId, uid, true);
   } finally {
     await deleteApp(secondary).catch(() => {});
   }

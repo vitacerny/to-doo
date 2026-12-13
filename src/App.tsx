@@ -6,6 +6,8 @@ import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
 import { FamilyPanel } from './components/FamilyPanel';
+import { subscribeFamily } from './services/familyService';
+import { Family } from './types';
 import { Project, Section, Task, ChristmasGift, CalendarEvent } from './types';
 import { 
   subscribeProjects, 
@@ -24,6 +26,14 @@ export const App: React.FC = () => {
   const [creatingFamily, setCreatingFamily] = useState(false);
   // Záložka Rodina: rodinný účet, nebo osobní účet, který si založil rodinu (je jejím adminem)
   const isFamily = userProfile?.accountType === 'family' || !!userProfile?.familyId;
+  // Dárky: účet mimo rodinu a admin vždy, člen rodiny jen když mu je admin zapnul
+  const [family, setFamily] = useState<Family | null>(null);
+  useEffect(() => {
+    if (!userProfile?.familyId) { setFamily(null); return; }
+    return subscribeFamily(userProfile.familyId, setFamily);
+  }, [userProfile?.familyId]);
+  const hasGifts = userProfile?.familyRole !== 'member' || !!family?.giftsMembers?.includes(userProfile.uid);
+  const tabCount = 2 + (hasGifts ? 1 : 0) + (isFamily ? 1 : 0);
   const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
     new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'planner' : 'projects'
@@ -223,7 +233,7 @@ export const App: React.FC = () => {
           </div>
 
             {/* Module Switcher Tabs */}
-            <nav className={`order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid ${isFamily ? 'grid-cols-4' : 'grid-cols-3'} sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl`}>
+            <nav className={`order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid ${tabCount === 4 ? 'grid-cols-4' : tabCount === 2 ? 'grid-cols-2' : 'grid-cols-3'} sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl`}>
               <button
                 onClick={navigateToProjects}
                 className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
@@ -250,6 +260,7 @@ export const App: React.FC = () => {
                 <span className="sm:hidden">Kalendář</span>
               </button>
 
+              {hasGifts && (
               <button
                 onClick={navigateToChristmas}
                 className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
@@ -267,6 +278,7 @@ export const App: React.FC = () => {
                   </span>
                 )}
               </button>
+              )}
 
               {isFamily && (
                 <button
@@ -371,7 +383,7 @@ export const App: React.FC = () => {
       <main className="flex-1 flex flex-col">
         {currentModule === 'family' && isFamily ? (
           <FamilyPanel />
-        ) : currentModule === 'christmas' ? (
+        ) : currentModule === 'christmas' && hasGifts ? (
           <ChristmasGifts gifts={christmasGifts} />
         ) : currentModule === 'planner' ? (
           <PlannerCalendar

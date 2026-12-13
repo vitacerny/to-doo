@@ -22,6 +22,7 @@ export interface Family {
   name: string;
   adminUid: string;
   createdAt: string;
+  giftsMembers?: string[]; // členové, kterým admin zapnul záložku Dárky (admin ji má vždy)
 }
 
 // Přihlašovací údaje člena – čte je jen admin rodiny (families/{id}/members/{uid})
