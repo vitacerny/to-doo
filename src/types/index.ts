@@ -3,7 +3,12 @@ export interface UserProfile {
   email: string;
   displayName: string;
   photoURL?: string;
+  // osobní = můj účet (rozvrh 8.A, změny z Bakalářů, odjezd domů); rodinný = bez školního rozvrhu.
+  // Starší účty bez hodnoty se berou jako osobní.
+  accountType?: AccountType;
 }
+
+export type AccountType = 'personal' | 'family';
 
 export interface Project {
   id: string;

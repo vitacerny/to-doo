@@ -10,7 +10,7 @@ import {
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { UserProfile } from '../types';
+import { UserProfile, AccountType } from '../types';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -18,8 +18,8 @@ interface AuthContextType {
   usersList: UserProfile[];
   loading: boolean;
   login: (email: string, pass: string) => Promise<void>;
-  register: (email: string, pass: string, name: string) => Promise<void>;
-  loginAsGuest: (name: string) => Promise<void>;
+  register: (email: string, pass: string, name: string, accountType: AccountType) => Promise<void>;
+  loginAsGuest: (name: string, accountType: AccountType) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -54,15 +54,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const userRef = doc(db, 'users', user.uid);
           const snap = await getDoc(userRef);
           if (snap.exists()) {
-            setUserProfile(snap.data() as UserProfile);
+            const profile = snap.data() as UserProfile;
+            if (!profile.accountType) {
+              // Účty založené před volbou typu (tj. ten původní) jsou osobní
+              profile.accountType = 'personal';
+              await setDoc(userRef, { accountType: 'personal' }, { merge: true });
+            }
+            setUserProfile(profile);
           } else {
+            // Profil ještě nezapsala registrace (souběh) – typ účtu nepřepisujeme, doplní ho register()
             const newProfile: UserProfile = {
               uid: user.uid,
               email: user.email || `${user.uid.slice(0, 5)}@guest.local`,
               displayName: user.displayName || 'Uživatel',
             };
-            await setDoc(userRef, newProfile);
-            setUserProfile(newProfile);
+            await setDoc(userRef, newProfile, { merge: true });
+            setUserProfile(prev => (prev?.uid === user.uid ? prev : newProfile));
           }
         } catch (e) {
           console.error("Error loading user profile:", e);
@@ -85,27 +92,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await signInWithEmailAndPassword(auth, email, pass);
   };
 
-  const register = async (email: string, pass: string, name: string) => {
+  const register = async (email: string, pass: string, name: string, accountType: AccountType) => {
     const res = await createUserWithEmailAndPassword(auth, email, pass);
     await updateProfile(res.user, { displayName: name });
     const profile: UserProfile = {
       uid: res.user.uid,
       email: email,
       displayName: name,
+      accountType,
     };
-    await setDoc(doc(db, 'users', res.user.uid), profile);
+    await setDoc(doc(db, 'users', res.user.uid), profile, { merge: true });
     setUserProfile(profile);
   };
 
-  const loginAsGuest = async (name: string) => {
+  const loginAsGuest = async (name: string, accountType: AccountType) => {
     const res = await signInAnonymously(auth);
     await updateProfile(res.user, { displayName: name });
     const profile: UserProfile = {
       uid: res.user.uid,
       email: `${name.toLowerCase().replace(/\s+/g, '')}@guest.local`,
       displayName: name,
+      accountType,
     };
-    await setDoc(doc(db, 'users', res.user.uid), profile);
+    await setDoc(doc(db, 'users', res.user.uid), profile, { merge: true });
     setUserProfile(profile);
   };
 

@@ -1,6 +1,39 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { LogIn, UserPlus, Sparkles } from 'lucide-react';
+import { LogIn, UserPlus, Sparkles, User, Users } from 'lucide-react';
+import { AccountType } from '../types';
+
+const NEED_TYPE = 'Zvolte prosím, jestli je účet osobní, nebo rodinný.';
+
+/** Povinná volba typu účtu při zakládání (osobní = se školním rozvrhem, rodinný = bez něj) */
+const AccountTypePicker: React.FC<{ value: AccountType | null; onChange: (t: AccountType) => void }> = ({ value, onChange }) => (
+  <div>
+    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
+      Typ účtu
+    </label>
+    <div className="grid grid-cols-2 gap-2">
+      {([
+        { key: 'personal', icon: <User className="w-4 h-4" />, label: 'Osobní', hint: 'se školním rozvrhem' },
+        { key: 'family', icon: <Users className="w-4 h-4" />, label: 'Rodinný', hint: 'bez školního rozvrhu' },
+      ] as const).map(opt => (
+        <button
+          key={opt.key}
+          type="button"
+          onClick={() => onChange(opt.key)}
+          aria-pressed={value === opt.key}
+          className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-lg border text-sm font-semibold transition cursor-pointer ${
+            value === opt.key
+              ? 'border-blue-600 bg-blue-50 text-blue-700'
+              : 'border-slate-300 text-slate-600 hover:border-slate-400'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">{opt.icon}{opt.label}</span>
+          <span className="text-[11px] font-normal text-slate-500">{opt.hint}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 export const AuthModal: React.FC = () => {
   const { login, register, loginAsGuest } = useAuth();
@@ -9,6 +42,8 @@ export const AuthModal: React.FC = () => {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [guestName, setGuestName] = useState('');
+  const [accountType, setAccountType] = useState<AccountType | null>(null);
+  const [guestAccountType, setGuestAccountType] = useState<AccountType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -19,7 +54,8 @@ export const AuthModal: React.FC = () => {
     try {
       if (isRegister) {
         if (!name.trim()) throw new Error('Vyplňte prosím své jméno.');
-        await register(email, password, name.trim());
+        if (!accountType) throw new Error(NEED_TYPE);
+        await register(email, password, name.trim(), accountType);
       } else {
         await login(email, password);
       }
@@ -37,10 +73,14 @@ export const AuthModal: React.FC = () => {
       setError('Zadejte prosím své jméno.');
       return;
     }
+    if (!guestAccountType) {
+      setError(NEED_TYPE);
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
-      await loginAsGuest(guestName.trim());
+      await loginAsGuest(guestName.trim(), guestAccountType);
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Chyba při přihlášení jako host.');
@@ -85,6 +125,8 @@ export const AuthModal: React.FC = () => {
                 />
               </div>
             )}
+
+            {isRegister && <AccountTypePicker value={accountType} onChange={setAccountType} />}
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
@@ -159,6 +201,7 @@ export const AuthModal: React.FC = () => {
                 className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-400"
               />
             </div>
+            <AccountTypePicker value={guestAccountType} onChange={setGuestAccountType} />
             <button
               type="submit"
               disabled={loading}

@@ -73,11 +73,16 @@ const addDays = (iso, n) => {
 const tomorrow = addDays(today, 1);
 const dates = type === 'afternoon' ? [today, tomorrow] : [today];
 
-const [calSnap, schoolSnap, subsSnap] = await Promise.all([
+const [calSnap, schoolSnap, subsSnap, familySnap] = await Promise.all([
   db.collection('calendar_events').where('date', 'in', dates).get(),
   db.collection('school_events').where('date', 'in', dates).get(),
   db.collection('push_subscriptions').get(),
+  db.collection('users').where('accountType', '==', 'family').get(),
 ]);
+
+// Rodinné účty nemají školní rozvrh 8.A -> žádný odjezd domů ani čekání na příjezd
+const familyUsers = new Set(familySnap.docs.map(d => d.id));
+const hasSchool = (uid) => !familyUsers.has(uid);
 
 const users = new Set();
 subsSnap.forEach(d => d.data().userId && users.add(d.data().userId));
@@ -180,7 +185,7 @@ function keepSchool(e) {
 }
 
 /** Ranní a hlavní souhrn (dnešek) */
-function buildDayItems({ cal, school }) {
+function buildDayItems({ cal, school }, withDeparture = true) {
   const items = [];
   const allSchool = type === 'main';
 
@@ -214,7 +219,7 @@ function buildDayItems({ cal, school }) {
   }
 
   // Odjezd domů (jen hlavní souhrn)
-  if (type === 'main' && app) {
+  if (type === 'main' && app && withDeparture) {
     const dep = app.computeDepartureHome(today, cal, timetable[today].changes);
     if (dep) {
       const from = `${app.PLACE_LABEL[dep.last.place]} do ${dep.last.end}, na zastávce ${dep.readyAt}`;
@@ -299,7 +304,7 @@ for (const userId of users) {
   if (type === 'afternoon') {
     const todayData = dataFor(userId, today);
     if (!force) {
-      const arrival = arrivalHome(todayData.cal);
+      const arrival = hasSchool(userId) ? arrivalHome(todayData.cal) : cfg.from;
       if (nowMin < arrival) {
         waitMin = Math.min(waitMin, arrival - nowMin);
         console.log(`${docId}: ještě nejsem doma (příjezd ${fromMin(arrival)}).`);
@@ -309,7 +314,7 @@ for (const userId of users) {
     built = buildAfternoonItems(todayData, dataFor(userId, tomorrow));
     title = `${cfg.label} – zítra ${dayLabel(tomorrow)}`;
   } else {
-    built = buildDayItems(dataFor(userId, today));
+    built = buildDayItems(dataFor(userId, today), hasSchool(userId));
     title = `${cfg.label} – ${dayLabel(today)}`;
   }
 

@@ -193,12 +193,17 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
 };
 
 export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
+  // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
+  const hasSchool = userProfile?.accountType !== 'family';
   // Podzáložky v sekci Kalendář: 'school' (1. škola) a 'planner' (2. osobní plánovač & doučování)
   // 'summaries' (3. souhrny) – otevře se i z oznámení přes odkaz ?view=souhrny
   const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner' | 'summaries'>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : 'school'
+    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : hasSchool ? 'school' : 'planner'
   );
+  useEffect(() => {
+    if (!hasSchool && plannerSubTab === 'school') setPlannerSubTab('planner');
+  }, [hasSchool, plannerSubTab]);
 
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -278,11 +283,11 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   useEffect(() => {
     const handleSuplovaniChange = () => setSuplovaniVersion(v => v + 1);
     window.addEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
-    if (getSuplovaniCacheAgeMinutes() > 30) {
+    if (hasSchool && getSuplovaniCacheAgeMinutes() > 30) {
       fetchMultiDaySuplovani().catch(err => console.warn('Načtení změn rozvrhu selhalo:', err));
     }
     return () => window.removeEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
-  }, []);
+  }, [hasSchool]);
 
   // Detekce hodin, které se vrátily po zrušení/nahrazení (chyba synchronizace) nebo jsou zdvojené
   const [showStaleList, setShowStaleList] = useState(false);
@@ -975,7 +980,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         hardEndMinute = 10 * 60;      // 10:00
       } else {
         // Všední dny: začátek podle konce vyučování
-        const schoolEnd = getSchoolDayEndDetails(d);
+        const schoolEnd = hasSchool ? getSchoolDayEndDetails(d) : null;
         dayEarliestStartMin = 14 * 60; // výchozí 14:00
         hardEndMinute = defaultHardEndMinute;
 
@@ -1381,12 +1386,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       {/* Podzáložky v záložce Kalendář & Plánovač: 1. Škola, 2. Plánovač & Doučování, 3. Souhrny */}
       <div className="bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between">
-          <div className="grid grid-cols-3 sm:flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+          <div className={`grid ${hasSchool ? 'grid-cols-3' : 'grid-cols-2'} sm:flex items-center gap-1 sm:gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto`}>
             {([
               { key: 'school', icon: <BookOpen className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '1. Škola (Rozvrh)', short: 'Škola' },
               { key: 'planner', icon: <CalendarIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '2. Plánovač & Doučování', short: 'Plánovač' },
               { key: 'summaries', icon: <ListChecks className="w-3.5 h-3.5 text-indigo-600 shrink-0" />, long: '3. Souhrny', short: 'Souhrny' },
-            ] as const).map(tab => (
+            ] as const).filter(tab => hasSchool || tab.key !== 'school').map(tab => (
               <button
                 key={tab.key}
                 type="button"
