@@ -262,6 +262,14 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
     };
   }, []);
 
+  // Dny změn od dneška dál (datum z Bakalářů je ve tvaru D.M.YYYY)
+  const czDayKey = (d: string) => {
+    const m = normalizeCzDate(d).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+    return m ? Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1]) : 0;
+  };
+  const todayKey = Number(format(new Date(), 'yyyyMMdd'));
+  const upcomingSubDays = (substitutionData?.days || []).filter(d => czDayKey(d.date) >= todayKey);
+
   const weekStart = startOfWeek(selectedDate, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(selectedDate, { weekStartsOn: 1 });
   const currentWeekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
@@ -429,10 +437,10 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
           </div>
         </div>
 
-        {/* Přehled změn pro studenta na všechny načtené dny */}
-        {substitutionData && substitutionData.days.length > 0 && (
+        {/* Přehled změn pro studenta: jen dnešek a další dny (minulé změny zůstávají vidět v tabulce rozvrhu) */}
+        {upcomingSubDays.length > 0 && (
           <div className="pt-2 border-t border-slate-100 space-y-2.5">
-            {substitutionData.days.map((daySub) => {
+            {upcomingSubDays.map((daySub) => {
               const displayChanges = showAllClassChanges
                 ? daySub.classChanges
                 : getDisplayChanges(daySub.userChanges);
