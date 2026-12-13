@@ -5,6 +5,7 @@ import { Dashboard } from './components/Dashboard';
 import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
+import { MemberIntro } from './components/MemberIntro';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily } from './services/familyService';
 import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
@@ -433,6 +434,9 @@ export const App: React.FC = () => {
           />
         )}
       </main>
+
+      {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
+      <MemberIntro hasGifts={hasGifts} familyName={family?.name} onGoTo={setCurrentModule} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">
         verze {__APP_VERSION__}

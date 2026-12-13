@@ -15,6 +15,8 @@ export interface UserProfile {
   familyId?: string; // = kód rodiny (id dokumentu v kolekci families)
   familyRole?: 'admin' | 'member';
   username?: string; // přihlašovací jméno člena rodiny
+  introSeen?: boolean; // člen rodiny už prošel úvodním průvodcem
+  whatsNewSeen?: string; // id poslední viděné novinky („Teď umíme i tohle!“)
 }
 
 export interface Family {

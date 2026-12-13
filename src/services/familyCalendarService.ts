@@ -100,7 +100,7 @@ export async function syncFamilyCalendar(
   return ops.length;
 }
 
-const PLACE_LABEL: Record<string, string> = { library: 'knihovna', office: 'kancl' };
+const PLACE_LABEL: Record<string, string> = { library: 'Knihovna', office: 'Kancl' };
 
 /** Sdílená kopie jiného člena -> událost do kalendáře (jen ke čtení) */
 export function familyDocToEvent(d: FamilyCalendarDoc): CalendarEvent {
@@ -109,7 +109,7 @@ export function familyDocToEvent(d: FamilyCalendarDoc): CalendarEvent {
     id: `fam_${d.id}`,
     userId: d.ownerUid,
     title: busy
-      ? `Obsazeno – ${d.ownerName}${d.place ? ` (${PLACE_LABEL[d.place] || d.place})` : ''}`
+      ? `Doučování · ${d.ownerName}${d.place ? ` · ${PLACE_LABEL[d.place] || d.place}` : ''}`
       : `${d.title || ''} · ${d.ownerName}`,
     description: busy ? undefined : d.description,
     date: d.date,

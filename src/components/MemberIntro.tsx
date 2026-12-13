@@ -1,0 +1,176 @@
+import React, { useEffect, useState } from 'react';
+import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Users, Bell, PartyPopper } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { LATEST_WHATS_NEW_ID, unseenWhatsNew } from '../data/whatsNew';
+
+export const PLANNER_SUBTAB_EVENT = 'todoo:planner-subtab';
+export type AppModule = 'projects' | 'planner' | 'christmas' | 'family';
+
+interface Step {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+  module?: AppModule;
+  subTab?: 'school' | 'planner' | 'summaries';
+}
+
+/**
+ * Pro členy rodiny (ne admina):
+ *  - po prvním přihlášení krátký průvodce aplikací (přepíná záložky a vysvětluje je),
+ *  - později okno „Teď umíme i tohle!“ s novinkami, které ještě neviděli.
+ */
+export const MemberIntro: React.FC<{
+  hasGifts: boolean;
+  familyName?: string;
+  onGoTo: (m: AppModule) => void;
+}> = ({ hasGifts, familyName, onGoTo }) => {
+  const { userProfile, updateMyProfile } = useAuth();
+  const [step, setStep] = useState(0);
+  const [closed, setClosed] = useState(false);
+
+  const isMember = userProfile?.familyRole === 'member';
+  const showTour = isMember && !userProfile?.introSeen && !closed;
+  const news = isMember && userProfile?.introSeen && !closed ? unseenWhatsNew(userProfile.whatsNewSeen) : [];
+
+  const steps: Step[] = [
+    {
+      icon: <Sparkles className="w-6 h-6 text-indigo-600" />,
+      title: `Vítej, ${userProfile?.displayName || ''}!`,
+      text: `Jsi v rodině${familyName ? ` „${familyName}“` : ''}. Za minutku ti ukážu, co tu najdeš.`,
+      module: 'planner',
+    },
+    {
+      icon: <Calendar className="w-6 h-6 text-indigo-600" />,
+      title: 'Kalendář',
+      text: 'Tady si plánuješ události. U každé zvolíš, jestli ji uvidí všichni, nebo jen ty. Vidíš i události ostatních (s jejich jménem), měnit je ale nemůžeš. Tvoje události se nesmí překrývat.',
+      module: 'planner',
+      subTab: 'planner',
+    },
+    {
+      icon: <GraduationCap className="w-6 h-6 text-indigo-600" />,
+      title: 'Škola',
+      text: 'Rozvrhy všech v rodině, i se suplováním z Bakalářů. Svůj rozvrh přidáš tlačítkem „Přidat rozvrh“ – vybereš třídu a skupiny. Písemky a úkoly vidíš jen u svého rozvrhu.',
+      module: 'planner',
+      subTab: 'school',
+    },
+    {
+      icon: <Newspaper className="w-6 h-6 text-indigo-600" />,
+      title: 'Souhrny',
+      text: 'Ranní, hlavní a odpolední přehled dne. Zapneš je tlačítkem „Zapnout souhrny“, schválit je musí admin rodiny.',
+      module: 'planner',
+      subTab: 'summaries',
+    },
+    ...(hasGifts ? [{
+      icon: <Gift className="w-6 h-6 text-rose-500" />,
+      title: 'Dárky',
+      text: 'Tvůj soukromý seznam dárků. Nikdo jiný ho nevidí – ani admin.',
+      module: 'christmas' as AppModule,
+    }] : []),
+    {
+      icon: <Users className="w-6 h-6 text-indigo-600" />,
+      title: 'Rodina',
+      text: 'Kód rodiny a všichni členové. Když zapomeneš heslo, zeptej se admina rodiny.',
+      module: 'family',
+    },
+    {
+      icon: <Bell className="w-6 h-6 text-indigo-600" />,
+      title: 'Oznámení',
+      text: 'Zvonečkem nahoře zapneš oznámení na tomhle zařízení. A to je vše – užij si to!',
+      module: 'planner',
+      subTab: 'planner',
+    },
+  ];
+
+  const current = steps[Math.min(step, steps.length - 1)];
+
+  // Přepnutí na záložku, o které krok mluví
+  useEffect(() => {
+    if (!showTour) return;
+    if (current.module) onGoTo(current.module);
+    if (current.subTab) {
+      const sub = current.subTab;
+      // podzáložky má Plánovač – počkáme, až se po přepnutí vykreslí
+      setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: sub })), 50);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, showTour]);
+
+  const finishTour = () => {
+    setClosed(true);
+    // novinky z doby před příchodem do rodiny nový člen vidět nepotřebuje
+    updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
+  };
+
+  const closeNews = () => {
+    setClosed(true);
+    updateMyProfile({ whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
+  };
+
+  if (showTour) {
+    const last = step >= steps.length - 1;
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto bg-white max-w-md w-full rounded-2xl shadow-2xl border-2 border-indigo-200 p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center shrink-0">{current.icon}</div>
+              <h3 className="text-base font-extrabold text-slate-900">{current.title}</h3>
+            </div>
+            <button onClick={finishTour} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" title="Přeskočit průvodce">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <p className="text-sm text-slate-600">{current.text}</p>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex gap-1">
+              {steps.map((_, i) => (
+                <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? 'w-5 bg-indigo-600' : 'w-1.5 bg-slate-300'}`} />
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              {step > 0 && (
+                <button onClick={() => setStep(s => s - 1)} className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer" title="Zpět">
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                onClick={() => (last ? finishTour() : setStep(s => s + 1))}
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer"
+              >
+                {last ? 'Hotovo' : 'Další'} {!last && <ChevronRight className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (news.length > 0) {
+    return (
+      <div className="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="bg-white max-w-md w-full rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-amber-50 flex items-center justify-center shrink-0">
+              <PartyPopper className="w-6 h-6 text-amber-500" />
+            </div>
+            <h3 className="text-lg font-extrabold text-slate-900">Teď umíme i tohle!</h3>
+          </div>
+          <ul className="space-y-2 max-h-[50vh] overflow-y-auto">
+            {news.flatMap(n => n.items).map((it, i) => (
+              <li key={i} className="flex gap-2 text-sm text-slate-700">
+                <Sparkles className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                <span>{it}</span>
+              </li>
+            ))}
+          </ul>
+          <button onClick={closeNews} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer">
+            Super, díky!
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+};

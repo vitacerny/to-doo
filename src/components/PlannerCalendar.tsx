@@ -58,6 +58,7 @@ import { fetchMultiDaySuplovani, getSuplovaniCacheAgeMinutes, SUPLOVANI_CHANGED_
 import { getActiveCacheId, TIMETABLE_CHANGED_EVENT } from '../data/schoolTimetable';
 import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
+import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -213,6 +214,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   useEffect(() => {
     if (!showSchoolTab && plannerSubTab === 'school') setPlannerSubTab('planner');
   }, [showSchoolTab, plannerSubTab]);
+  // Průvodce aplikací přepíná podzáložky (Škola / Kalendář / Souhrny)
+  useEffect(() => {
+    const onSwitch = (e: Event) => {
+      const tab = (e as CustomEvent).detail;
+      if (tab === 'school' || tab === 'planner' || tab === 'summaries') setPlannerSubTab(tab);
+    };
+    window.addEventListener(PLANNER_SUBTAB_EVENT, onSwitch);
+    return () => window.removeEventListener(PLANNER_SUBTAB_EVENT, onSwitch);
+  }, []);
 
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -550,27 +560,19 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     return addWeeks(new Date(eventDate), customWeeks);
   };
 
-  // Kontrola kolizí s jinými událostmi
-  const checkCollisions = (dates: string[], sTime?: string, eTime?: string): string[] => {
-    if (!sTime) return [];
-    const conflicts: string[] = [];
-    const toMinutes = (timeStr: string) => {
-      const [h, m] = timeStr.split(':').map(Number);
-      return h * 60 + m;
-    };
-    const newStart = toMinutes(sTime);
-    const newEnd = eTime ? toMinutes(eTime) : newStart + 60;
-
-    for (const d of dates) {
-      const dayEvents = events.filter(e => e.date === d && !!e.startTime && e.id !== editingEvent?.id);
-      for (const ev of dayEvents) {
-        const { start: evStart, end: evEnd } = getBusyRangeMinutes(ev)!;
-        if (Math.max(newStart, evStart) < Math.min(newEnd, evEnd)) {
-          conflicts.push(`${d} (${ev.title} v ${ev.startTime})`);
-        }
-      }
-    }
-    return conflicts;
+  // Dvě vlastní události se nesmí překrývat (události ostatních členů rodiny ano).
+  // Bloky „Nemůžu“ se nepočítají – mají vlastní pravidla (doučování v nich být nesmí).
+  const findOwnOverlap = (d: string, sTime?: string, eTime?: string): CalendarEvent | undefined => {
+    if (!sTime) return undefined;
+    const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const newStart = toMin(sTime);
+    const newEnd = eTime ? toMin(eTime) : newStart + 60;
+    return events.find(ev => {
+      if (ev.date !== d || !ev.startTime || ev.id === editingEvent?.id || ev.category === 'unavailable') return false;
+      const evStart = toMin(ev.startTime);
+      const evEnd = ev.endTime ? toMin(ev.endTime) : evStart + 60;
+      return Math.max(newStart, evStart) < Math.min(newEnd, evEnd);
+    });
   };
 
   // Kolize s bloky "Nemůžu" – v takovém čase doučování být nesmí
@@ -640,6 +642,18 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       const blocker = findUnavailableConflict(eventDate, startTime, endTime);
       if (blocker) {
         alert(`V tomto čase nemůžete (${blocker.title}${blocker.category !== 'unavailable' ? ' včetně cesty tam a zpět' : ''}${blocker.startTime ? `, ${blocker.startTime}–${blocker.endTime || ''}` : ', celý den'}). Doučování sem nelze naplánovat.`);
+        return;
+      }
+    }
+
+    // Jednorázová událost se nesmí překrývat s jinou vlastní událostí
+    // (u úpravy jen při změně data/času, aby šly upravit starší překrývající se události)
+    const timeChanged = !editingEvent
+      || eventDate !== editingEvent.date || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || '');
+    if (category !== 'unavailable' && (editingEvent || !isRecurring) && timeChanged) {
+      const clash = findOwnOverlap(eventDate, startTime, endTime);
+      if (clash) {
+        alert(`V tomto čase už máte „${clash.title}“ (${clash.startTime}${clash.endTime ? '–' + clash.endTime : ''}). Vaše události se nesmí překrývat – zvolte jiný čas.`);
         return;
       }
     }
@@ -789,19 +803,17 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           return;
         }
 
-        // Kontrola kolizí pro jednotlivé dny
-        const conflicts: string[] = [];
-        for (const occ of occurrences) {
-          const c = checkCollisions([occ.date], occ.sTime, occ.eTime);
-          if (c.length > 0) conflicts.push(...c);
-        }
-
-        // U bloku "Nemůžu" kolize řešíme až po uložení (nabídka zrušení dotčených hodin)
-        if (conflicts.length > 0 && category !== 'unavailable') {
-          const proceed = window.confirm(
-            `Pozor, v některých termínech máte kolizi s jinou událostí:\n${conflicts.slice(0, 3).join('\n')}${conflicts.length > 3 ? '\na další...' : ''}\n\nChcete opakující se událost přesto naplánovat?`
-          );
-          if (!proceed) {
+        // Vlastní události se nesmí překrývat (u bloku "Nemůžu" se kolize řeší až po uložení – nabídka zrušení hodin)
+        if (category !== 'unavailable') {
+          const conflicts: string[] = [];
+          for (const occ of occurrences) {
+            const clash = findOwnOverlap(occ.date, occ.sTime, occ.eTime);
+            if (clash) conflicts.push(`${occ.date} (${clash.title} v ${clash.startTime})`);
+          }
+          if (conflicts.length > 0) {
+            alert(
+              `V některých termínech už máte jinou událost a vaše události se nesmí překrývat:\n${conflicts.slice(0, 3).join('\n')}${conflicts.length > 3 ? '\na další...' : ''}\n\nZvolte jiný čas nebo období.`
+            );
             setSaving(false);
             return;
           }

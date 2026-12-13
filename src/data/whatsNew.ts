@@ -1,0 +1,30 @@
+// Novinky pro členy rodiny („Teď umíme i tohle!“). Ukážou se po otevření aplikace členům (ne adminovi),
+// kteří je ještě neviděli. Nejnovější položka je PRVNÍ; id musí být jedinečné a už se nemění.
+// Při každé změně, která reálně něco změní i pro členy, sem přidej novou položku na začátek.
+
+export interface WhatsNewEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  items: string[];
+}
+
+export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    id: '2026-12-13-rodina',
+    date: '2026-12-13',
+    items: [
+      'U doučování v kalendáři teď vidíš, koho se týká a kde je (Knihovna / Kancl).',
+      'Tvoje vlastní události se už nemůžou překrývat – události různých členů rodiny ano.',
+      'Souhrny dne si můžeš zapnout v Plánovači → Souhrny (schvaluje admin).',
+    ],
+  },
+];
+
+export const LATEST_WHATS_NEW_ID = WHATS_NEW[0]?.id;
+
+/** Novinky, které člen ještě neviděl (bez záznamu jen ta poslední) */
+export function unseenWhatsNew(seenId: string | undefined): WhatsNewEntry[] {
+  if (!WHATS_NEW.length || seenId === LATEST_WHATS_NEW_ID) return [];
+  const idx = seenId ? WHATS_NEW.findIndex(e => e.id === seenId) : -1;
+  return idx === -1 ? WHATS_NEW.slice(0, 1) : WHATS_NEW.slice(0, idx);
+}
