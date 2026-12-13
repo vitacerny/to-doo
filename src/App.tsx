@@ -75,10 +75,10 @@ export const App: React.FC = () => {
     }
   };
 
-  // Subscribe to all projects
+  // Projekty přihlášeného uživatele (vlastní + ty, kde je členem)
   useEffect(() => {
     if (!currentUser) return;
-    const unsub = subscribeProjects((data) => {
+    const unsub = subscribeProjects(currentUser.uid, (data) => {
       setProjects(data);
       if (selectedProject) {
         const found = data.find((p) => p.id === selectedProject.id);

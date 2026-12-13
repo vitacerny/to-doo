@@ -10,7 +10,7 @@ interface DashboardProps {
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject }) => {
-  const { userProfile } = useAuth();
+  const { userProfile, currentUser } = useAuth();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -24,8 +24,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject 
       await createProject({
         name: name.trim(),
         description: description.trim(),
-        ownerId: userProfile?.uid || 'guest',
-        members: userProfile ? [userProfile.uid] : []
+        // vlastník je vždy přihlášený účet – jinak by projekt nikdo neviděl
+        ownerId: currentUser?.uid || userProfile?.uid || 'guest',
+        members: currentUser ? [currentUser.uid] : userProfile ? [userProfile.uid] : []
       });
       setName('');
       setDescription('');

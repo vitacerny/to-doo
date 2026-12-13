@@ -97,11 +97,65 @@ export const getISOWeekNumber = (date: Date): number => {
   return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 };
 
+// ---------------------------------------------------------------------------
+// Aktivní rozvrh přihlášeného uživatele
+// Původní účet používá ručně opsaný rozvrh 8.A výše (SCHOOL_TIMETABLE). Nové osobní účty
+// si zvolí třídu a skupiny a jejich rozvrh se stáhne z Bakalářů (classTimetableService).
+// Serverové skripty pracují s výchozím rozvrhem 8.A.
+// ---------------------------------------------------------------------------
+
+export type WeekTimetable = Record<number, DayTimetable>; // den (1 = Po) -> hodiny
+
+let activeClassName = '8.A';
+let activeTimetable: WeekTimetable = SCHOOL_TIMETABLE;
+let activeCacheId = ''; // '' = výchozí 8.A (kvůli zpětné kompatibilitě mezipaměti suplování)
+let userGroupTokens = new Set<string>();
+let userSubjects = new Set<string>();
+
+export const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function recomputeDerived(): void {
+  const all = Object.values(activeTimetable).flatMap(day => Object.values(day).flat());
+  const prefix = new RegExp(`^\\s*${escapeRegex(activeClassName)}\\s*`, 'i');
+  // Tokeny skupin studenta ('8.A SMAG' -> 'SMAG'), prostý název třídy (celá třída) se nezahrnuje
+  userGroupTokens = new Set(all.map(l => (l.group || '').replace(prefix, '').trim()).filter(Boolean));
+  // Všechny předměty, které student v rozvrhu má
+  userSubjects = new Set(all.map(l => l.subject));
+}
+recomputeDerived();
+
+export const TIMETABLE_CHANGED_EVENT = 'timetable_changed';
+
+/** Přepne aktivní rozvrh (cacheId odliší mezipaměť suplování; '' = výchozí 8.A) */
+export function setActiveSchedule(className: string, timetable: WeekTimetable, cacheId: string): void {
+  if (className === activeClassName && timetable === activeTimetable && cacheId === activeCacheId) return;
+  activeClassName = className;
+  activeTimetable = timetable;
+  activeCacheId = cacheId;
+  recomputeDerived();
+  try {
+    window.dispatchEvent(new Event(TIMETABLE_CHANGED_EVENT));
+  } catch {
+    // mimo prohlížeč
+  }
+}
+
+/** Vrátí výchozí rozvrh 8.A (původní účet) */
+export function resetActiveSchedule(): void {
+  setActiveSchedule('8.A', SCHOOL_TIMETABLE, '');
+}
+
+export const getActiveClassName = () => activeClassName;
+export const getActiveTimetable = () => activeTimetable;
+export const getActiveCacheId = () => activeCacheId;
+export const getUserGroupTokens = () => userGroupTokens;
+export const getUserSubjects = () => userSubjects;
+
 // Vrátí hodinu platnou v daný den a týden (sudý/lichý) pro danou vyučovací hodinu
 export const getActiveLesson = (date: Date, period: number): TimetableLesson | undefined => {
   const dayOfWeek = date.getDay(); // 0 = Ne, 1 = Po, ...
   const isEvenWeek = getISOWeekNumber(date) % 2 === 0;
-  const lessons = SCHOOL_TIMETABLE[dayOfWeek]?.[period] || [];
+  const lessons = activeTimetable[dayOfWeek]?.[period] || [];
   return lessons.find(l => {
     if (!l.weekType || l.weekType === 'both') return true;
     if (isEvenWeek && l.weekType === 'even') return true;
@@ -109,18 +163,3 @@ export const getActiveLesson = (date: Date, period: number): TimetableLesson | u
     return false;
   });
 };
-
-// Tokeny skupin studenta ('8.A SMAG' -> 'SMAG'), prostá '8.A' (celá třída) se nezahrnuje
-export const USER_GROUP_TOKENS: Set<string> = new Set(
-  Object.values(SCHOOL_TIMETABLE)
-    .flatMap(day => Object.values(day).flat())
-    .map(l => (l.group || '').replace(/^\s*8\.A\s*/i, '').trim())
-    .filter(Boolean)
-);
-
-// Všechny předměty, které student v rozvrhu má
-export const USER_SUBJECTS: Set<string> = new Set(
-  Object.values(SCHOOL_TIMETABLE)
-    .flatMap(day => Object.values(day).flat())
-    .map(l => l.subject)
-);

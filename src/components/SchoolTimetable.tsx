@@ -53,9 +53,40 @@ import {
   SCHOOL_TIMETABLE,
   getISOWeekNumber,
   getActiveLesson,
+  getActiveClassName,
+  getActiveCacheId,
+  TIMETABLE_CHANGED_EVENT,
   LessonPeriod,
   TimetableLesson
 } from '../data/schoolTimetable';
+import { ClassPicker } from './ClassPicker';
+import { needsClassChoice, usesBuiltInTimetable, ensureClassTimetable } from '../services/classTimetableService';
+import { UserProfile } from '../types';
+
+/** Stahování rozvrhu zvolené třídy (s možností zkusit znovu, když Bakaláři neodpoví) */
+const ClassTimetableLoading: React.FC<{ profile: UserProfile; onChangeClass: () => void }> = ({ profile, onChangeClass }) => {
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setError(null);
+    ensureClassTimetable(profile).catch(err => setError(err instanceof Error ? err.message : String(err)));
+  }, [profile, attempt]);
+  return (
+    <div className="max-w-7xl mx-auto w-full p-6 flex flex-col items-center gap-3 text-sm text-slate-500">
+      {error ? (
+        <>
+          <span className="flex items-center gap-2 text-red-600"><AlertCircle className="w-4 h-4" /> {error}</span>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setAttempt(a => a + 1)} className="font-bold text-indigo-600 hover:underline cursor-pointer">Zkusit znovu</button>
+            <button type="button" onClick={onChangeClass} className="font-semibold text-slate-600 hover:underline cursor-pointer">Změnit třídu</button>
+          </div>
+        </>
+      ) : (
+        <span className="flex items-center gap-2"><RefreshCw className="w-4 h-4 animate-spin" /> Načítám rozvrh třídy {profile.schoolClass?.name}…</span>
+      )}
+    </div>
+  );
+};
 
 // Zpětná kompatibilita pro ostatní importéry
 export { PERIODS, SCHOOL_TIMETABLE, getISOWeekNumber };
@@ -109,8 +140,38 @@ export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: s
   };
 };
 
+/**
+ * Záložka Škola: nový osobní účet nejdřív zvolí třídu (ClassPicker), pak se zobrazí rozvrh
+ * zvolené třídy. Původní účet má rovnou ručně opsaný rozvrh 8.A.
+ */
 export const SchoolTimetable: React.FC = () => {
+  const { userProfile } = useAuth();
+  const [changingClass, setChangingClass] = useState(false);
+  // při přepnutí rozvrhu (jiná třída / skupiny) se pohled znovu sestaví i s načtením suplování
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const onChange = () => setVersion(v => v + 1);
+    window.addEventListener(TIMETABLE_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(TIMETABLE_CHANGED_EVENT, onChange);
+  }, []);
+
+  if (needsClassChoice(userProfile)) return <ClassPicker />;
+  if (changingClass) return <ClassPicker onCancel={() => setChangingClass(false)} />;
+  // rozvrh zvolené třídy se ještě stahuje (zatím je aktivní výchozí 8.A)
+  if (userProfile?.schoolClass && !getActiveCacheId()) {
+    return <ClassTimetableLoading profile={userProfile} onChangeClass={() => setChangingClass(true)} />;
+  }
+  return (
+    <SchoolTimetableView
+      key={version}
+      onChangeClass={usesBuiltInTimetable(userProfile) ? undefined : () => setChangingClass(true)}
+    />
+  );
+};
+
+const SchoolTimetableView: React.FC<{ onChangeClass?: () => void }> = ({ onChangeClass }) => {
   const { currentUser } = useAuth();
+  const className = getActiveClassName();
   const userId = currentUser?.uid || 'guest';
 
   // Výchozí týden: Aktuální týden
@@ -244,8 +305,17 @@ export const SchoolTimetable: React.FC = () => {
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
                 <span>Školní rozvrh</span>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700">
-                  8.A (Oktáva)
+                  {className === '8.A' && !onChangeClass ? '8.A (Oktáva)' : className}
                 </span>
+                {onChangeClass && (
+                  <button
+                    type="button"
+                    onClick={onChangeClass}
+                    className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Změnit třídu
+                  </button>
+                )}
               </h1>
             </div>
           </div>
@@ -341,7 +411,7 @@ export const SchoolTimetable: React.FC = () => {
               onClick={() => setShowAllClassChanges(prev => !prev)}
               className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
             >
-              {showAllClassChanges ? 'Zobrazit jen moje' : 'Všechny změny 8.A'}
+              {showAllClassChanges ? 'Zobrazit jen moje' : `Všechny změny ${className}`}
             </button>
             <button
               onClick={() => loadSuplovani(false)}
@@ -376,7 +446,7 @@ export const SchoolTimetable: React.FC = () => {
               return (
                 <div key={daySub.date} className="space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {daySub.date} — {showAllClassChanges ? 'Všechny hlášené změny třídy 8.A:' : 'Změny týkající se přímo vás:'}
+                    {daySub.date} — {showAllClassChanges ? `Všechny hlášené změny třídy ${className}:` : 'Změny týkající se přímo vás:'}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {displayChanges.map((ch, idx) => {

@@ -6,9 +6,19 @@ export interface UserProfile {
   // osobní = můj účet (rozvrh 8.A, změny z Bakalářů, odjezd domů); rodinný = bez školního rozvrhu.
   // Starší účty bez hodnoty se berou jako osobní.
   accountType?: AccountType;
+  // Třída pro rozvrh a suplování (jen osobní účet):
+  //   chybí (undefined) = původní účet s ručně opsaným rozvrhem 8.A,
+  //   null = nový osobní účet, který ještě třídu nezvolil.
+  schoolClass?: SchoolClassRef | null;
+  schoolGroups?: string[]; // zkratky skupin z rozvrhu Bakalářů (semináře, jazyky, TV …)
 }
 
 export type AccountType = 'personal' | 'family';
+
+export interface SchoolClassRef {
+  id: string; // id třídy ve veřejném rozvrhu Bakalářů (např. '13')
+  name: string; // např. '8.A'
+}
 
 export interface Project {
   id: string;

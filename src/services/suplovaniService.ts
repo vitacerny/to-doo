@@ -1,9 +1,11 @@
 import {
   getActiveLesson,
-  SCHOOL_TIMETABLE,
+  getActiveTimetable,
+  getActiveClassName,
+  getActiveCacheId,
   TimetableLesson,
-  USER_GROUP_TOKENS,
-  USER_SUBJECTS
+  getUserGroupTokens,
+  getUserSubjects
 } from '../data/schoolTimetable';
 
 export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'other';
@@ -71,15 +73,15 @@ export function isChangeForUser(change: SchoolSubstitutionChange): boolean {
   const tokens = (change.group || '')
     .split(/[\s,]+/)
     .map(t => t.trim())
-    .filter(t => t && t.toLowerCase() !== '8.a');
+    .filter(t => t && t.toLowerCase() !== getActiveClassName().toLowerCase());
 
   if (tokens.length > 0) {
-    const userTokens = new Set(Array.from(USER_GROUP_TOKENS).map(t => t.toLowerCase()));
+    const userTokens = new Set(Array.from(getUserGroupTokens()).map(t => t.toLowerCase()));
     return tokens.some(t => userTokens.has(t.toLowerCase()));
   }
 
   const subject = (change.subject || '').trim().toLowerCase();
-  return Array.from(USER_SUBJECTS).some(s => s.toLowerCase() === subject);
+  return Array.from(getUserSubjects()).some(s => s.toLowerCase() === subject);
 }
 
 function cleanCellText(html: string): string {
@@ -115,8 +117,9 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
   const date = dateMatch ? dateMatch[1].trim() : '';
   const dateNorm = normalizeCzDate(date);
 
-  // Nalezení bloku pro 8.A
-  const markerRegex = /<td[^>]*style="[^"]*width:22%[^"]*"[^>]*>\s*8\.A\s*<\/td>[\s\S]*?<table[^>]*class="inner"[^>]*>([\s\S]*?)<\/table>/i;
+  // Nalezení bloku pro třídu uživatele (např. 8.A)
+  const className = getActiveClassName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const markerRegex = new RegExp(`<td[^>]*style="[^"]*width:22%[^"]*"[^>]*>\\s*${className}\\s*<\\/td>[\\s\\S]*?<table[^>]*class="inner"[^>]*>([\\s\\S]*?)<\\/table>`, 'i');
   const match = html.match(markerRegex);
 
   const classChanges: SchoolSubstitutionChange[] = [];
@@ -303,12 +306,16 @@ async function fetchBakalariDatePost(
 }
 
 // ---------- Mezipaměť posledních živých dat (sdílí rozvrh i plánovač doučování) ----------
-const SUPLOVANI_CACHE_KEY = 'suplovani_cache_v1';
+// Mezipaměť je pro každou třídu + výběr skupin zvlášť ('' = výchozí 8.A, původní klíč)
+const suplovaniCacheKey = () => {
+  const id = getActiveCacheId();
+  return id ? `suplovani_cache_v1_${id}` : 'suplovani_cache_v1';
+};
 export const SUPLOVANI_CHANGED_EVENT = 'suplovani_changed';
 
 function saveSuplovaniCache(result: MultiDaySubstitutionResult): void {
   try {
-    localStorage.setItem(SUPLOVANI_CACHE_KEY, JSON.stringify(result));
+    localStorage.setItem(suplovaniCacheKey(), JSON.stringify(result));
   } catch {
     // localStorage nemusí být dostupné
   }
@@ -322,7 +329,7 @@ function saveSuplovaniCache(result: MultiDaySubstitutionResult): void {
 /** Vrátí naposledy úspěšně načtená živá data z Bakalářů (nebo null) */
 export function getCachedSuplovani(): MultiDaySubstitutionResult | null {
   try {
-    const raw = localStorage.getItem(SUPLOVANI_CACHE_KEY);
+    const raw = localStorage.getItem(suplovaniCacheKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as MultiDaySubstitutionResult;
     return parsed && Array.isArray(parsed.days) ? parsed : null;
@@ -440,6 +447,10 @@ export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResu
     return { ...cached, source: 'cached' };
   }
 
+  // Ukázková data jsou jen pro výchozí 8.A; jiná třída bez spojení prostě nemá změny
+  if (getActiveCacheId()) {
+    return { days: [], fetchTimestamp: new Date().toISOString(), source: 'mock' };
+  }
   const fallback = await fetchLiveSuplovaniFallback();
   return {
     days: [fallback],
@@ -538,7 +549,7 @@ function findBaseLessonForSubject(subject: string, date: Date): TimetableLesson 
     const l = getActiveLesson(date, p);
     if (l && sameSubject(l.subject, subject)) return l;
   }
-  for (const day of Object.values(SCHOOL_TIMETABLE)) {
+  for (const day of Object.values(getActiveTimetable())) {
     for (const lessons of Object.values(day)) {
       const l = lessons.find(x => sameSubject(x.subject, subject));
       if (l) return l;
@@ -602,7 +613,7 @@ export function getEffectiveDayLessons(
         subject: ch.subject,
         teacher: ch.substitute || base?.teacher || '',
         room: ch.room || '',
-        group: base?.group || '8.A'
+        group: base?.group || getActiveClassName()
       },
       status: ch.kind === 'swap' ? 'swapped-in' : 'moved-in',
       change: ch,
@@ -634,7 +645,7 @@ export function getEffectiveDayLessons(
           subject: ch.subject,
           teacher: ch.substitute || base?.teacher || '',
           room: ch.room || base?.room || '',
-          group: base?.group || '8.A'
+          group: base?.group || getActiveClassName()
         },
         status: 'changed',
         change: ch

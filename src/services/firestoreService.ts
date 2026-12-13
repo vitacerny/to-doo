@@ -7,8 +7,8 @@ import {
   deleteDoc, 
   onSnapshot, 
   query, 
-  where, 
-  orderBy,
+  where,
+  or,
   arrayUnion,
   arrayRemove
 } from 'firebase/firestore';
@@ -25,13 +25,18 @@ const reportSyncError = (what: string, err: unknown) => {
 };
 
 // PROJECTS
-export const subscribeProjects = (callback: (projects: Project[]) => void) => {
-  const q = query(collection(db, 'projects'), orderBy('createdAt', 'desc'));
+// Jen projekty, které uživatel založil nebo do kterých byl přidán jako člen (ne projekty ostatních účtů)
+export const subscribeProjects = (userId: string, callback: (projects: Project[]) => void) => {
+  const q = query(
+    collection(db, 'projects'),
+    or(where('ownerId', '==', userId), where('members', 'array-contains', userId))
+  );
   return onSnapshot(q, (snapshot) => {
     const projects: Project[] = [];
     snapshot.forEach((doc) => {
       projects.push({ id: doc.id, ...doc.data() } as Project);
     });
+    projects.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     callback(projects);
   }, (err) => {
     console.error("subscribeProjects error:", err);

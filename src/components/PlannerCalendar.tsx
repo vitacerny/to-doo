@@ -53,6 +53,8 @@ import {
 import { SchoolTimetable, getSchoolDayEndDetails } from './SchoolTimetable';
 import { DailySummaries } from './DailySummaries';
 import { fetchMultiDaySuplovani, getSuplovaniCacheAgeMinutes, SUPLOVANI_CHANGED_EVENT } from '../services/suplovaniService';
+import { getActiveCacheId, TIMETABLE_CHANGED_EVENT } from '../data/schoolTimetable';
+import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 
 interface PlannerProps {
@@ -196,6 +198,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const { currentUser, userProfile } = useAuth();
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
+  // Rozvrh je k dispozici: původní účet (8.A), nebo už načtený rozvrh zvolené třídy
+  const scheduleReady = hasSchool && (usesBuiltInTimetable(userProfile) || !!getActiveCacheId());
   // Podzáložky v sekci Kalendář: 'school' (1. škola) a 'planner' (2. osobní plánovač & doučování)
   // 'summaries' (3. souhrny) – otevře se i z oznámení přes odkaz ?view=souhrny
   const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner' | 'summaries'>(() =>
@@ -283,11 +287,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   useEffect(() => {
     const handleSuplovaniChange = () => setSuplovaniVersion(v => v + 1);
     window.addEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
-    if (hasSchool && getSuplovaniCacheAgeMinutes() > 30) {
+    window.addEventListener(TIMETABLE_CHANGED_EVENT, handleSuplovaniChange);
+    if (scheduleReady && getSuplovaniCacheAgeMinutes() > 30) {
       fetchMultiDaySuplovani().catch(err => console.warn('Načtení změn rozvrhu selhalo:', err));
     }
-    return () => window.removeEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
-  }, [hasSchool]);
+    return () => {
+      window.removeEventListener(SUPLOVANI_CHANGED_EVENT, handleSuplovaniChange);
+      window.removeEventListener(TIMETABLE_CHANGED_EVENT, handleSuplovaniChange);
+    };
+  }, [scheduleReady]);
 
   // Detekce hodin, které se vrátily po zrušení/nahrazení (chyba synchronizace) nebo jsou zdvojené
   const [showStaleList, setShowStaleList] = useState(false);
@@ -980,7 +988,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         hardEndMinute = 10 * 60;      // 10:00
       } else {
         // Všední dny: začátek podle konce vyučování
-        const schoolEnd = hasSchool ? getSchoolDayEndDetails(d) : null;
+        const schoolEnd = scheduleReady ? getSchoolDayEndDetails(d) : null;
         dayEarliestStartMin = 14 * 60; // výchozí 14:00
         hardEndMinute = defaultHardEndMinute;
 
@@ -1410,7 +1418,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           </div>
 
           <div className="hidden md:block text-xs font-semibold text-slate-400">
-            {plannerSubTab === 'school' ? 'Třída 8.A • Bakaláři' : plannerSubTab === 'planner' ? 'Kalendář aktivit a doučování' : 'Ranní, hlavní a odpolední souhrn'}
+            {plannerSubTab === 'school' ? (userProfile?.schoolClass === null ? 'Zvolte třídu' : `Třída ${userProfile?.schoolClass?.name || '8.A'} • Bakaláři`) : plannerSubTab === 'planner' ? 'Kalendář aktivit a doučování' : 'Ranní, hlavní a odpolední souhrn'}
           </div>
         </div>
       </div>

@@ -10,7 +10,8 @@ import {
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, collection, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { UserProfile, AccountType } from '../types';
+import { UserProfile, AccountType, SchoolClassRef } from '../types';
+import { applyProfileSchedule, ensureClassTimetable } from '../services/classTimetableService';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -21,6 +22,8 @@ interface AuthContextType {
   register: (email: string, pass: string, name: string, accountType: AccountType) => Promise<void>;
   loginAsGuest: (name: string, accountType: AccountType) => Promise<void>;
   logout: () => Promise<void>;
+  /** Uloží třídu a skupiny osobního účtu (rozvrh + suplování) */
+  saveSchoolClass: (schoolClass: SchoolClassRef, groups: string[]) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -30,6 +33,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Aktivní rozvrh podle profilu (původní účet = 8.A, nový osobní = zvolená třída)
+  useEffect(() => {
+    applyProfileSchedule(userProfile);
+    if (userProfile?.schoolClass) {
+      ensureClassTimetable(userProfile).catch(err => console.warn('Rozvrh třídy se nepodařilo načíst:', err));
+    }
+  }, [userProfile]);
 
   // Sync all users for assignment
   useEffect(() => {
@@ -100,6 +111,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: email,
       displayName: name,
       accountType,
+      // nový osobní účet si třídu zvolí v záložce Škola
+      ...(accountType === 'personal' ? { schoolClass: null } : {}),
     };
     await setDoc(doc(db, 'users', res.user.uid), profile, { merge: true });
     setUserProfile(profile);
@@ -113,6 +126,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: `${name.toLowerCase().replace(/\s+/g, '')}@guest.local`,
       displayName: name,
       accountType,
+      ...(accountType === 'personal' ? { schoolClass: null } : {}),
     };
     await setDoc(doc(db, 'users', res.user.uid), profile, { merge: true });
     setUserProfile(profile);
@@ -120,6 +134,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     await signOut(auth);
+  };
+
+  const saveSchoolClass = async (schoolClass: SchoolClassRef, groups: string[]) => {
+    if (!currentUser || !userProfile) return;
+    await setDoc(doc(db, 'users', currentUser.uid), { schoolClass, schoolGroups: groups }, { merge: true });
+    setUserProfile({ ...userProfile, schoolClass, schoolGroups: groups });
   };
 
   return (
@@ -131,7 +151,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login,
       register,
       loginAsGuest,
-      logout
+      logout,
+      saveSchoolClass
     }}>
       {!loading && children}
     </AuthContext.Provider>

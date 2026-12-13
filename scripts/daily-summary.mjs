@@ -73,16 +73,21 @@ const addDays = (iso, n) => {
 const tomorrow = addDays(today, 1);
 const dates = type === 'afternoon' ? [today, tomorrow] : [today];
 
-const [calSnap, schoolSnap, subsSnap, familySnap] = await Promise.all([
+const [calSnap, schoolSnap, subsSnap, usersSnap] = await Promise.all([
   db.collection('calendar_events').where('date', 'in', dates).get(),
   db.collection('school_events').where('date', 'in', dates).get(),
   db.collection('push_subscriptions').get(),
-  db.collection('users').where('accountType', '==', 'family').get(),
+  db.collection('users').get(),
 ]);
 
-// Rodinné účty nemají školní rozvrh 8.A -> žádný odjezd domů ani čekání na příjezd
-const familyUsers = new Set(familySnap.docs.map(d => d.id));
-const hasSchool = (uid) => !familyUsers.has(uid);
+// Rozvrh 8.A (změny z Bakalářů, odjezd domů) platí jen pro původní účet: osobní a bez zvolené třídy.
+// Rodinné účty a nové osobní účty s vlastní třídou dostanou souhrn bez odjezdu a bez filtru odpadlých hodin.
+const profiles = new Map(usersSnap.docs.map(d => [d.id, d.data()]));
+const hasSchool = (uid) => {
+  const p = profiles.get(uid);
+  if (!p) return true; // bez profilu = staré chování
+  return p.accountType !== 'family' && p.schoolClass === undefined;
+};
 
 const users = new Set();
 subsSnap.forEach(d => d.data().userId && users.add(d.data().userId));
@@ -177,7 +182,7 @@ function schoolItem(e, level) {
 
 function keepSchool(e) {
   // Písemka / zkoušení na odpadlé hodině se nekoná (domácí úkol zůstává)
-  if (e.type !== 'homework' && isLessonGone(e)) {
+  if (e.type !== 'homework' && hasSchool(e.userId) && isLessonGone(e)) {
     console.log(`Vynecháno (hodina odpadla): ${e.date} ${e.type} ${e.subject} ${e.period}. h`);
     return false;
   }

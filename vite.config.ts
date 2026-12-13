@@ -17,6 +17,12 @@ export default defineConfig({
         target: 'https://ghb.bakalari.cz',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api-suplovani/, '/next/zmeny.aspx')
+      },
+      // veřejný rozvrh tříd (seznam tříd a /Permanent/Class/ID)
+      '/api-rozvrh': {
+        target: 'https://ghb.bakalari.cz',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api-rozvrh/, '/Timetable/Public')
       }
     }
   },
