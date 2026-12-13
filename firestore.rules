@@ -1,0 +1,133 @@
+rules_version = '2';
+
+// Pravidla Firestore pro TaskFlow (to-doo).
+// Zásada: každý účet čte a mění jen svoje data. Projekty (a jejich sekce a úkoly) vidí jen
+// vlastník a přidaní členové. GitHub Actions (souhrny, oznámení) běží přes Admin SDK,
+// na ty se tato pravidla nevztahují.
+//
+// Nasazení: Firebase konzole -> Firestore Database -> Pravidla -> vložit celý soubor -> Publikovat.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Dokument patří přihlášenému účtu (pole userId)
+    function ownsExisting() {
+      return isMe(resource.data.userId);
+    }
+
+    function ownsIncoming() {
+      return isMe(request.resource.data.userId);
+    }
+
+    // Kolekce s osobními záznamy jednoho účtu (pole userId).
+    // Mazání neexistujícího dokumentu je povolené – appka opakuje mazání, které se nepovedlo.
+    function personalRead() {
+      return ownsExisting();
+    }
+    function personalCreate() {
+      return ownsIncoming();
+    }
+    function personalUpdate() {
+      return ownsExisting() && ownsIncoming();
+    }
+    function personalDelete() {
+      return signedIn() && (resource == null || ownsExisting());
+    }
+
+    // ---------- Uživatelé ----------
+    // Seznam účtů čtou všichni přihlášení (přidávání členů do projektu a přiřazování úkolů).
+    // Měnit smí každý jen svůj profil.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isMe(uid) && request.resource.data.uid == uid;
+      allow delete: if false;
+    }
+
+    // ---------- Projekty ----------
+    function projectData(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    function canAccessProject(p) {
+      return signedIn() && (p.ownerId == request.auth.uid || request.auth.uid in p.get('members', []));
+    }
+
+    match /projects/{projectId} {
+      allow read: if canAccessProject(resource.data);
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      // členové smí projekt upravovat (název, členy), vlastníka ale nikdo nepřepíše
+      allow update: if canAccessProject(resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Sekce a úkoly patří projektu (pole projectId)
+    match /sections/{id} {
+      allow read, update, delete: if canAccessProject(projectData(resource.data.projectId));
+      allow create: if canAccessProject(projectData(request.resource.data.projectId));
+    }
+
+    match /tasks/{id} {
+      allow read, delete: if canAccessProject(projectData(resource.data.projectId));
+      allow create: if canAccessProject(projectData(request.resource.data.projectId));
+      allow update: if canAccessProject(projectData(resource.data.projectId))
+        && request.resource.data.projectId == resource.data.projectId;
+    }
+
+    // ---------- Osobní data ----------
+    match /calendar_events/{id} {
+      allow read: if personalRead();
+      allow create: if personalCreate();
+      allow update: if personalUpdate();
+      allow delete: if personalDelete();
+    }
+
+    match /school_events/{id} {
+      allow read: if personalRead();
+      allow create: if personalCreate();
+      allow update: if personalUpdate();
+      allow delete: if personalDelete();
+    }
+
+    match /pending_compensations/{id} {
+      allow read: if personalRead();
+      allow create: if personalCreate();
+      allow update: if personalUpdate();
+      allow delete: if personalDelete();
+    }
+
+    match /christmas_gifts/{id} {
+      allow read: if personalRead();
+      allow create: if personalCreate();
+      allow update: if personalUpdate();
+      allow delete: if personalDelete();
+    }
+
+    // Souhrny dne zapisuje jen GitHub Action
+    match /daily_summaries/{id} {
+      allow read: if personalRead();
+      allow write: if false;
+    }
+
+    // Odběr oznámení: id dokumentu je odvozené z adresy odběru zařízení.
+    // Přihlášený účet si může odběr svého zařízení převzít (jiný účet na stejném zařízení).
+    match /push_subscriptions/{id} {
+      allow read: if personalRead();
+      allow create, update: if ownsIncoming();
+      allow delete: if personalDelete();
+    }
+
+    // Vše ostatní (např. push_sent) jen pro serverové skripty
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
