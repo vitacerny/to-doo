@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift } from 'lucide-react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Newspaper, BellRing } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Family, FamilyMemberSecret, UserProfile } from '../types';
+import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
 import {
   subscribeFamily,
   subscribeFamilyProfiles,
@@ -9,6 +9,8 @@ import {
   createFamilyMember,
   renameFamily,
   setMemberGifts,
+  setMemberSummaries,
+  subscribeSummaryRequests,
   usernameSlug
 } from '../services/familyService';
 
@@ -32,13 +34,15 @@ export const FamilyPanel: React.FC = () => {
   const [family, setFamily] = useState<Family | null>(null);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [secrets, setSecrets] = useState<FamilyMemberSecret[]>([]);
+  const [requests, setRequests] = useState<SummaryRequest[]>([]);
 
   useEffect(() => {
     if (!familyId) return;
     const unsubs = [subscribeFamily(familyId, setFamily), subscribeFamilyProfiles(familyId, setProfiles)];
     if (isAdmin) unsubs.push(subscribeMemberSecrets(familyId, setSecrets));
+    if (isAdmin && userProfile) unsubs.push(subscribeSummaryRequests(userProfile.uid, setRequests));
     return () => unsubs.forEach(u => u());
-  }, [familyId, isAdmin]);
+  }, [familyId, isAdmin, userProfile?.uid]);
 
   const members = useMemo(() => {
     const list = [...profiles];
@@ -61,6 +65,33 @@ export const FamilyPanel: React.FC = () => {
     <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-5">
       <FamilyHeader family={family} familyId={familyId} isAdmin={isAdmin} />
 
+      {isAdmin && requests.filter(r => r.familyId === familyId).length > 0 && (
+        <div className="bg-amber-50 rounded-2xl border border-amber-200 shadow-sm p-4 space-y-2">
+          <h2 className="text-sm font-extrabold text-amber-900 flex items-center gap-2">
+            <BellRing className="w-4 h-4" /> Žádosti o zapnutí souhrnů
+          </h2>
+          {requests.filter(r => r.familyId === familyId).map(r => (
+            <div key={r.uid} className="flex items-center justify-between gap-2 text-sm">
+              <span className="font-semibold text-slate-800">{r.displayName}</span>
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => setMemberSummaries(familyId, r.uid, true).catch(err => alert('Schválení se nepodařilo: ' + err))}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+                >
+                  Schválit
+                </button>
+                <button
+                  onClick={() => setMemberSummaries(familyId, r.uid, false).catch(err => alert('Zamítnutí se nepodařilo: ' + err))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold hover:bg-white cursor-pointer"
+                >
+                  Zamítnout
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-3">
         <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
           <Users className="w-4 h-4 text-indigo-600" /> Členové rodiny ({members.length})
@@ -75,6 +106,10 @@ export const FamilyPanel: React.FC = () => {
               gifts={m.familyRole === 'admin' || !!family?.giftsMembers?.includes(m.uid)}
               onToggleGifts={isAdmin && m.familyRole !== 'admin'
                 ? (on) => setMemberGifts(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
+                : undefined}
+              summaries={m.familyRole === 'admin' || !!family?.summariesMembers?.includes(m.uid)}
+              onToggleSummaries={isAdmin && m.familyRole !== 'admin'
+                ? (on) => setMemberSummaries(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
                 : undefined}
             />
           ))}
@@ -162,7 +197,9 @@ const MemberRow: React.FC<{
   isMe: boolean;
   gifts: boolean;
   onToggleGifts?: (on: boolean) => void;
-}> = ({ member, secret, isMe, gifts, onToggleGifts }) => {
+  summaries: boolean;
+  onToggleSummaries?: (on: boolean) => void;
+}> = ({ member, secret, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
   const [showPassword, setShowPassword] = useState(false);
   return (
     <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -185,6 +222,12 @@ const MemberRow: React.FC<{
         <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Záložka Vánoční dárky">
           <input type="checkbox" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
           <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
+        </label>
+      )}
+      {onToggleSummaries && (
+        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Souhrny dne (ranní, hlavní, odpolední)">
+          <input type="checkbox" checked={summaries} onChange={e => onToggleSummaries(e.target.checked)} />
+          <Newspaper className="w-3.5 h-3.5 text-indigo-500" /> Souhrny
         </label>
       )}
       {secret && (

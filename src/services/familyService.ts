@@ -21,10 +21,11 @@ import {
   onSnapshot,
   updateDoc,
   arrayUnion,
-  arrayRemove
+  arrayRemove,
+  deleteDoc
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Family, FamilyMemberSecret, UserProfile } from '../types';
+import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // bez 0/O, 1/I
 const MEMBER_EMAIL_DOMAIN = 'rodina.to-doo.app';
@@ -99,6 +100,55 @@ export async function setMemberGifts(familyId: string, uid: string, enabled: boo
   await updateDoc(doc(db, 'families', familyId), {
     giftsMembers: enabled ? arrayUnion(uid) : arrayRemove(uid)
   });
+}
+
+// ---------- Souhrny dne pro členy (výchozí vypnuto, zapíná admin) ----------
+
+/** Má člověk zapnuté souhrny? Mimo rodinu a admin vždy, člen jen se schválením. */
+export const hasSummaries = (p: UserProfile | null, family: Family | null) =>
+  !!p && (p.familyRole !== 'member' || !!family?.summariesMembers?.includes(p.uid));
+
+/** Admin zapne / vypne členovi souhrny (zapnutím se zároveň vyřídí jeho žádost) */
+export async function setMemberSummaries(familyId: string, uid: string, enabled: boolean): Promise<void> {
+  await updateDoc(doc(db, 'families', familyId), {
+    summariesMembers: enabled ? arrayUnion(uid) : arrayRemove(uid)
+  });
+  await deleteDoc(doc(db, 'summary_requests', uid)).catch(() => {});
+}
+
+/** Člen požádá admina o zapnutí souhrnů */
+export async function requestSummaries(p: UserProfile, adminUid: string): Promise<void> {
+  if (!p.familyId) return;
+  const req: SummaryRequest = {
+    uid: p.uid,
+    familyId: p.familyId,
+    adminUid,
+    displayName: p.displayName,
+    createdAt: new Date().toISOString()
+  };
+  await setDoc(doc(db, 'summary_requests', p.uid), req);
+}
+
+export async function cancelSummaryRequest(uid: string): Promise<void> {
+  await deleteDoc(doc(db, 'summary_requests', uid));
+}
+
+/** Vlastní žádost člena (null = žádná) */
+export function subscribeMySummaryRequest(uid: string, cb: (r: SummaryRequest | null) => void) {
+  return onSnapshot(
+    doc(db, 'summary_requests', uid),
+    snap => cb(snap.exists() ? (snap.data() as SummaryRequest) : null),
+    err => { console.warn('Načtení žádosti o souhrny selhalo:', err); cb(null); }
+  );
+}
+
+/** Žádosti členů rodiny – pro admina */
+export function subscribeSummaryRequests(adminUid: string, cb: (list: SummaryRequest[]) => void) {
+  return onSnapshot(
+    query(collection(db, 'summary_requests'), where('adminUid', '==', adminUid)),
+    snap => cb(snap.docs.map(d => d.data() as SummaryRequest)),
+    err => { console.warn('Načtení žádostí o souhrny selhalo:', err); cb([]); }
+  );
 }
 
 export async function renameFamily(familyId: string, name: string): Promise<void> {

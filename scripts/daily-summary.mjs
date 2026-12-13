@@ -73,11 +73,12 @@ const addDays = (iso, n) => {
 const tomorrow = addDays(today, 1);
 const dates = type === 'afternoon' ? [today, tomorrow] : [today];
 
-const [calSnap, schoolSnap, subsSnap, usersSnap] = await Promise.all([
+const [calSnap, schoolSnap, subsSnap, usersSnap, familiesSnap] = await Promise.all([
   db.collection('calendar_events').where('date', 'in', dates).get(),
   db.collection('school_events').where('date', 'in', dates).get(),
   db.collection('push_subscriptions').get(),
   db.collection('users').get(),
+  db.collection('families').get(),
 ]);
 
 // Rozvrh 8.A (změny z Bakalářů, odjezd domů) platí jen pro původní účet: osobní a bez zvolené třídy.
@@ -87,6 +88,14 @@ const hasSchool = (uid) => {
   const p = profiles.get(uid);
   if (!p) return true; // bez profilu = staré chování
   return p.accountType !== 'family' && p.schoolClass === undefined;
+};
+
+// Členové rodiny dostávají souhrny jen se schválením admina (families.summariesMembers)
+const families = new Map(familiesSnap.docs.map(d => [d.id, d.data()]));
+const summariesAllowed = (uid) => {
+  const p = profiles.get(uid);
+  if (!p || p.familyRole !== 'member') return true;
+  return (families.get(p.familyId)?.summariesMembers || []).includes(uid);
 };
 
 const users = new Set();
@@ -297,6 +306,7 @@ const dayLabel = (iso) => {
 let created = 0;
 let waitMin = Infinity; // nejbližší příjezd domů, na který se ještě čeká (odpolední souhrn)
 for (const userId of users) {
+  if (!summariesAllowed(userId)) continue;
   const docId = `${userId}_${today}_${type}`;
   const ref = db.collection('daily_summaries').doc(docId);
   if (!force && (await ref.get()).exists) {

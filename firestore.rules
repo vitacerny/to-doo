@@ -148,6 +148,17 @@ service cloud.firestore {
       allow delete: if signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid);
     }
 
+    // ---------- Žádosti členů o zapnutí souhrnů (id = uid člena) ----------
+    // Člen vytvoří / zruší svou žádost, admin ji vidí a vyřídí (zapnutí je v rodině: summariesMembers).
+    match /summary_requests/{uid} {
+      allow read: if signedIn() && (uid == request.auth.uid || resource.data.adminUid == request.auth.uid);
+      allow create, update: if isMe(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.familyId == myFamilyId()
+        && request.resource.data.adminUid == get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.adminUid;
+      allow delete: if signedIn() && (resource == null || uid == request.auth.uid || resource.data.adminUid == request.auth.uid);
+    }
+
     // ---------- Osobní data ----------
     match /calendar_events/{id} {
       allow read: if personalRead();

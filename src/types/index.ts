@@ -23,6 +23,16 @@ export interface Family {
   adminUid: string;
   createdAt: string;
   giftsMembers?: string[]; // členové, kterým admin zapnul záložku Dárky (admin ji má vždy)
+  summariesMembers?: string[]; // členové se zapnutými souhrny dne (admin je má vždy)
+}
+
+// Žádost člena o zapnutí souhrnů (kolekce summary_requests, id = uid člena) – schvaluje admin
+export interface SummaryRequest {
+  uid: string;
+  familyId: string;
+  adminUid: string; // admin rodiny – podle něj si admin žádosti načte
+  displayName: string;
+  createdAt: string;
 }
 
 // Rozvrh člena rodiny (kolekce family_timetables, id dokumentu = uid člena; každý má nejvýš jeden)

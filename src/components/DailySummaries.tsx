@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format, addDays, subDays, isSameDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, Sunrise, Sun, Sunset } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sunrise, Sun, Sunset, BellRing, Hourglass } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { subscribeDailySummaries } from '../services/firestoreService';
-import { DailySummary, SummaryItem, SummaryLevel } from '../types';
+import { DailySummary, Family, SummaryItem, SummaryLevel, SummaryRequest } from '../types';
+import { subscribeFamily, hasSummaries, requestSummaries, cancelSummaryRequest, subscribeMySummaryRequest } from '../services/familyService';
 
 // Souhrny dne: ranní (6:30, Po–So), hlavní (8:00, Po–So) a odpolední (po příjezdu domů, nejdřív 16:00, každý den).
 // Ranní souhrn připravuje GitHub Action (scripts/daily-summary.mjs) a ukládá do kolekce daily_summaries.
@@ -63,8 +64,67 @@ const ItemList: React.FC<{ items: SummaryItem[]; grouped: boolean }> = ({ items,
   );
 };
 
+// Člen rodiny bez povolených souhrnů: jen tlačítko „Zapnout souhrny“ (žádost schvaluje admin)
+const SummariesLocked: React.FC<{ family: Family | null }> = ({ family }) => {
+  const { userProfile } = useAuth();
+  const [request, setRequest] = useState<SummaryRequest | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!userProfile) return;
+    return subscribeMySummaryRequest(userProfile.uid, setRequest);
+  }, [userProfile]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try { await fn(); }
+    catch (err) { alert('Nepodařilo se: ' + (err instanceof Error ? err.message : String(err))); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="max-w-md mx-auto w-full p-4 sm:p-6">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm text-center space-y-4">
+        {request ? (
+          <>
+            <Hourglass className="w-8 h-8 mx-auto text-amber-500" />
+            <p className="text-sm text-slate-700">Žádost o zapnutí souhrnů čeká na schválení adminem rodiny.</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => run(() => cancelSummaryRequest(request.uid))}
+              className="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
+            >
+              Zrušit žádost
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled={busy || !userProfile || !family}
+            onClick={() => userProfile && family && run(() => requestSummaries(userProfile, family.adminUid))}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition cursor-pointer disabled:opacity-50"
+          >
+            <BellRing className="w-4 h-4" />
+            Zapnout souhrny
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const DailySummaries: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile } = useAuth();
+  const [family, setFamily] = useState<Family | null>(null);
+  const [familyLoaded, setFamilyLoaded] = useState(false);
+  useEffect(() => {
+    if (!userProfile?.familyId) { setFamily(null); setFamilyLoaded(true); return; }
+    setFamilyLoaded(false);
+    return subscribeFamily(userProfile.familyId, f => { setFamily(f); setFamilyLoaded(true); });
+  }, [userProfile?.familyId]);
+  const locked = userProfile?.familyRole === 'member' && familyLoaded && !hasSummaries(userProfile, family);
+
   const userId = currentUser?.uid || '';
   const [summaries, setSummaries] = useState<DailySummary[]>([]);
   const [day, setDay] = useState<Date>(new Date());
@@ -83,6 +143,8 @@ export const DailySummaries: React.FC = () => {
 
   const isToday = isSameDay(day, new Date());
   const isSunday = day.getDay() === 0;
+
+  if (locked) return <SummariesLocked family={family} />;
 
   return (
     <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-4">
