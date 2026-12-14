@@ -1,0 +1,50 @@
+name: Souhrny členů rodiny
+
+on:
+  # Členové rodiny si v záložce Souhrny zapínají ranní / hlavní / odpolední souhrn s vlastním časem
+  # (users.summarySettings). Tenhle běh každých 15 minut připraví souhrny, jejichž čas právě nastal.
+  #
+  # Spolehlivý spouštěč je externí cron (cron-job.org) každých 15 minut:
+  #   POST /repos/vitacerny/to-doo/actions/workflows/member-summaries.yml/dispatches
+  #   {"ref":"main"}
+  # GitHubí "schedule" níže je jen záloha (bývá zpožděný). Každý souhrn se pošle jen jednou denně
+  # a chytí se ještě do 3 hodin po nastaveném čase.
+  schedule:
+    - cron: '*/15 * * * *'
+  # Ruční spuštění: Actions -> "Souhrny členů rodiny" -> Run workflow
+  workflow_dispatch:
+
+concurrency:
+  group: member-summaries
+  cancel-in-progress: false
+
+jobs:
+  summaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalace závislostí skriptu
+        working-directory: scripts
+        run: |
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund firebase-admin@12 web-push@3
+
+      # Logika z aplikace (změny v rozvrhu z Bakalářů) zabalená pro Node
+      - name: Sestavení sdílené logiky aplikace
+        run: npx --yes esbuild@0.25.12 src/services/serverBundle.ts --bundle --platform=node --format=esm --outfile=scripts/app.bundle.mjs
+
+      - name: Souhrny členů
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: |
+          for TYPE in morning main afternoon; do
+            node daily-summary.mjs --type "$TYPE" --members || echo "Souhrn $TYPE skončil s chybou."
+          done

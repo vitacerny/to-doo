@@ -17,6 +17,8 @@ export interface UserProfile {
   username?: string; // přihlašovací jméno člena rodiny
   introSeen?: boolean; // člen rodiny už prošel úvodním průvodcem
   whatsNewSeen?: string; // id poslední viděné novinky („Teď umíme i tohle!“)
+  // Člen rodiny: které souhrny chce a v kolik (admin má pevné časy podle svého dne)
+  summarySettings?: SummarySettings;
 }
 
 export interface Family {
@@ -41,6 +43,9 @@ export interface FamilyFeedback {
   createdAt: string;
   done: boolean; // admin označil jako vyřešené
 }
+
+export type SummaryType = 'morning' | 'main' | 'afternoon';
+export type SummarySettings = Partial<Record<SummaryType, { enabled: boolean; time: string }>>;
 
 // Žádost člena o zapnutí souhrnů (kolekce summary_requests, id = uid člena) – schvaluje admin
 export interface SummaryRequest {

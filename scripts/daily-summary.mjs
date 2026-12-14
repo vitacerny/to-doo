@@ -42,6 +42,9 @@ const args = process.argv.slice(2);
 const typeIdx = args.indexOf('--type');
 const type = typeIdx !== -1 ? args[typeIdx + 1] : 'morning';
 const force = args.includes('--force');
+// --members: souhrny členů rodiny podle jejich vlastního nastavení (users.summarySettings),
+// spouští se často (member-summaries.yml); bez přepínače se členové přeskočí
+const membersMode = args.includes('--members');
 const cfg = TYPES[type];
 
 if (!cfg) {
@@ -58,7 +61,8 @@ if (!force) {
   }
   // Ranní a hlavní: jen v okně kolem plánovaného času – pozdní záložní běhy se přeskočí.
   // Odpolední: před 16:00 se čeká (viz níže), po půlnoci už se neposílá.
-  if (nowMin >= cfg.to || (type !== 'afternoon' && nowMin < cfg.from)) {
+  // Členové mají vlastní časy – okno se hlídá u každého zvlášť.
+  if (!membersMode && (nowMin >= cfg.to || (type !== 'afternoon' && nowMin < cfg.from))) {
     console.log(`Mimo okno: ${cfg.label} (Praha ${now.hour}:${String(now.minute).padStart(2, '0')}).`);
     process.exit(0);
   }
@@ -73,10 +77,7 @@ const addDays = (iso, n) => {
 const tomorrow = addDays(today, 1);
 const dates = type === 'afternoon' ? [today, tomorrow] : [today];
 
-const [calSnap, schoolSnap, subsSnap, usersSnap, familiesSnap] = await Promise.all([
-  db.collection('calendar_events').where('date', 'in', dates).get(),
-  db.collection('school_events').where('date', 'in', dates).get(),
-  db.collection('push_subscriptions').get(),
+const [usersSnap, familiesSnap] = await Promise.all([
   db.collection('users').get(),
   db.collection('families').get(),
 ]);
@@ -98,6 +99,38 @@ const summariesAllowed = (uid) => {
   return (families.get(p.familyId)?.summariesMembers || []).includes(uid);
 };
 
+const isMember = (uid) => profiles.get(uid)?.familyRole === 'member';
+/** Člen: je teď čas na jeho souhrn? (nastavený čas až +3 h, ať se pozdní běh ještě chytí) */
+const memberDue = (uid) => {
+  const st = profiles.get(uid)?.summarySettings?.[type];
+  if (!st?.enabled || !/^\d{1,2}:\d{2}$/.test(st.time || '')) return false;
+  if (force) return true;
+  const [h, m] = st.time.split(':').map(Number);
+  const t = h * 60 + m;
+  return nowMin >= t && nowMin < t + 180;
+};
+
+// Režim členů běží každých 15 minut: události se načtou, jen když má někdo souhrn na řadě
+// (a ještě ho dnes nedostal) – šetří to denní limit čtení Firestore
+let dueMembers = null;
+if (membersMode) {
+  dueMembers = [];
+  for (const [uid] of profiles) {
+    if (!isMember(uid) || !summariesAllowed(uid) || !memberDue(uid)) continue;
+    if (force || !(await db.collection('daily_summaries').doc(`${uid}_${today}_${type}`).get()).exists) dueMembers.push(uid);
+  }
+  if (dueMembers.length === 0) {
+    console.log(`${cfg.label}: žádný člen teď nemá souhrn na řadě.`);
+    process.exit(0);
+  }
+}
+
+const [calSnap, schoolSnap, subsSnap] = await Promise.all([
+  db.collection('calendar_events').where('date', 'in', dates).get(),
+  db.collection('school_events').where('date', 'in', dates).get(),
+  db.collection('push_subscriptions').get(),
+]);
+
 const users = new Set();
 subsSnap.forEach(d => d.data().userId && users.add(d.data().userId));
 
@@ -111,6 +144,7 @@ const push = (obj, date, e) => { (obj[date] ||= []).push(e); };
 calSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).cal, e.date, e); });
 schoolSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).school, e.date, e); });
 for (const uid of byUser.keys()) users.add(uid);
+if (dueMembers) { users.clear(); dueMembers.forEach(uid => users.add(uid)); }
 const dataFor = (uid, date) => {
   const b = byUser.get(uid);
   return { cal: b?.cal[date] || [], school: b?.school[date] || [] };
@@ -130,7 +164,7 @@ try {
 // Písemka / zkoušení na hodině, která odpadla (nebo se přesunula na jiný den), do souhrnu nepatří.
 // Když se změny načíst nepodaří, souhrn se pošle bez tohoto filtru (odjezd domů podle běžného rozvrhu).
 let suplovani = null;
-if (app) {
+if (app && !membersMode) { // změny z Bakalářů potřebuje jen rozvrh admina (8.A)
   try {
     const data = await app.fetchMultiDaySuplovani();
     if (data.source === 'live') suplovani = data;
@@ -307,6 +341,8 @@ let created = 0;
 let waitMin = Infinity; // nejbližší příjezd domů, na který se ještě čeká (odpolední souhrn)
 for (const userId of users) {
   if (!summariesAllowed(userId)) continue;
+  if (membersMode !== isMember(userId)) continue;
+  if (membersMode && !memberDue(userId)) continue;
   const docId = `${userId}_${today}_${type}`;
   const ref = db.collection('daily_summaries').doc(docId);
   if (!force && (await ref.get()).exists) {
@@ -318,7 +354,7 @@ for (const userId of users) {
   let title;
   if (type === 'afternoon') {
     const todayData = dataFor(userId, today);
-    if (!force) {
+    if (!force && !membersMode) {
       const arrival = hasSchool(userId) ? arrivalHome(todayData.cal) : cfg.from;
       if (nowMin < arrival) {
         waitMin = Math.min(waitMin, arrival - nowMin);

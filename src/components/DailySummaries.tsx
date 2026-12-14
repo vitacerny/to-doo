@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { format, addDays, subDays, isSameDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, Sunrise, Sun, Sunset, BellRing, Hourglass } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sunrise, Sun, Sunset, BellRing, Hourglass, Info, Settings2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { subscribeDailySummaries } from '../services/firestoreService';
-import { DailySummary, Family, SummaryItem, SummaryLevel, SummaryRequest } from '../types';
+import { DailySummary, Family, SummaryItem, SummaryLevel, SummaryRequest, SummarySettings, SummaryType } from '../types';
 import { subscribeFamily, hasSummaries, requestSummaries, cancelSummaryRequest, subscribeMySummaryRequest } from '../services/familyService';
 
 // Souhrny dne: ranní (6:30, Po–So), hlavní (8:00, Po–So) a odpolední (po příjezdu domů, nejdřív 16:00, každý den).
@@ -114,6 +114,82 @@ const SummariesLocked: React.FC<{ family: Family | null }> = ({ family }) => {
   );
 };
 
+// Popis souhrnů pro členy rodiny (bez odjezdu a příjezdu domů – ty jsou jen u admina)
+const MEMBER_INFO: Record<SummaryType, { defaultTime: string; text: string }> = {
+  morning: { defaultTime: '06:30', text: 'Ráno ti připomene, co dnes hoří – hlavně písemky, na které se ještě musíš naučit. Chodí kromě neděle.' },
+  main: { defaultTime: '08:00', text: 'Celý dnešní plán v časovém pořadí – písemky, zkoušení, domácí úkoly a ostatní události. Chodí kromě neděle.' },
+  afternoon: { defaultTime: '16:00', text: 'Co nachystat na zítra – písemky, domácí úkoly a zítřejší události. Chodí každý den.' },
+};
+
+/** Člen se schválenými souhrny: každý souhrn zvlášť zapne a nastaví si čas */
+const MemberSummarySettings: React.FC = () => {
+  const { userProfile, updateMyProfile } = useAuth();
+  const settings: SummarySettings = userProfile?.summarySettings || {};
+  const [tip, setTip] = useState<SummaryType | null>(null);
+
+  const save = (type: SummaryType, patch: Partial<{ enabled: boolean; time: string }>) => {
+    const cur = settings[type] || { enabled: false, time: MEMBER_INFO[type].defaultTime };
+    updateMyProfile({ summarySettings: { ...settings, [type]: { ...cur, ...patch } } })
+      .catch(err => alert('Uložení se nepodařilo: ' + (err instanceof Error ? err.message : String(err))));
+  };
+
+  return (
+    <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-2">
+      <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+        <Settings2 className="w-4 h-4 text-indigo-600" /> Které souhrny chceš dostávat
+      </h2>
+      <div className="divide-y divide-slate-100">
+        {SECTIONS.map(sec => {
+          const st = settings[sec.type];
+          const on = !!st?.enabled;
+          return (
+            <div key={sec.type} className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <div className="flex items-center gap-1.5 flex-1 min-w-[10rem]">
+                {sec.icon}
+                <span className="text-sm font-bold text-slate-800">{sec.label}</span>
+                <span
+                  className="relative inline-flex"
+                  onMouseEnter={() => setTip(sec.type)}
+                  onMouseLeave={() => setTip(t => (t === sec.type ? null : t))}
+                  onClick={() => setTip(t => (t === sec.type ? null : sec.type))}
+                >
+                  <Info className="w-4 h-4 text-slate-400 hover:text-indigo-600 cursor-help" />
+                  {tip === sec.type && (
+                    <span className="absolute left-1/2 -translate-x-1/2 top-6 z-20 w-64 p-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl">
+                      {MEMBER_INFO[sec.type].text}
+                    </span>
+                  )}
+                </span>
+              </div>
+              {on && (
+                <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                  v
+                  <input
+                    type="time"
+                    value={st?.time || MEMBER_INFO[sec.type].defaultTime}
+                    onChange={e => e.target.value && save(sec.type, { time: e.target.value })}
+                    className="px-2 py-1 border border-slate-300 rounded-lg text-sm"
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={() => save(sec.type, { enabled: !on })}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  on ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {on ? 'Zapnuto' : 'Zapnout'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-slate-400">Souhrn se připraví zhruba do 15 minut po nastaveném čase a přijde i jako oznámení (když máš zapnutý zvoneček).</p>
+    </div>
+  );
+};
+
 export const DailySummaries: React.FC = () => {
   const { currentUser, userProfile } = useAuth();
   const [family, setFamily] = useState<Family | null>(null);
@@ -146,6 +222,13 @@ export const DailySummaries: React.FC = () => {
 
   if (locked) return <SummariesLocked family={family} />;
 
+  // Člen rodiny vidí jen souhrny, které si zapnul (s vlastním časem)
+  const isMember = userProfile?.familyRole === 'member';
+  const memberSettings = userProfile?.summarySettings || {};
+  const sections = isMember
+    ? SECTIONS.filter(sec => memberSettings[sec.type]?.enabled || byType.has(sec.type))
+    : SECTIONS;
+
   return (
     <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-4">
       <div className="flex items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -167,7 +250,9 @@ export const DailySummaries: React.FC = () => {
         </button>
       </div>
 
-      {SECTIONS.map(sec => {
+      {isMember && <MemberSummarySettings />}
+
+      {sections.map(sec => {
         const summary = byType.get(sec.type);
         return (
           <div key={sec.type} className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
@@ -185,7 +270,8 @@ export const DailySummaries: React.FC = () => {
               <ItemList items={summary.items} grouped={sec.type !== 'main'} />
             ) : (
               <p className="text-xs text-slate-400">
-                {sec.type !== 'afternoon' && isSunday ? 'V neděli se tento souhrn nepřipravuje.' : sec.info}
+                {sec.type !== 'afternoon' && isSunday ? 'V neděli se tento souhrn nepřipravuje.'
+                  : isMember ? `Připravuje se v ${memberSettings[sec.type]?.time || MEMBER_INFO[sec.type].defaultTime}.` : sec.info}
               </p>
             )}
           </div>

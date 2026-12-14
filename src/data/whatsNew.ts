@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-14-souhrny',
+    date: '2026-12-14',
+    items: [
+      "Souhrny si teď zapínáš každý zvlášť (ranní, hlavní, odpolední) a sám si volíš, v kolik ti přijdou. Najedeš na ⓘ a uvidíš, co který souhrn dělá.",
+    ],
+  },
+  {
     id: '2026-12-14-zpetna-vazba',
     date: '2026-12-14',
     items: [
