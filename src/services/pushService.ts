@@ -11,12 +11,12 @@ export const VAPID_PUBLIC_KEY =
 // 'needs-install' = iPhone/iPad v Safari: oznámení fungují jen po přidání aplikace na plochu (iOS 16.4+)
 export type PushStatus = 'unsupported' | 'needs-install' | 'denied' | 'enabled' | 'disabled';
 
-const isIos = (): boolean =>
+export const isIos = (): boolean =>
   typeof navigator !== 'undefined' &&
   (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)); // iPadOS se hlásí jako Mac
 
-const isStandalone = (): boolean =>
+export const isStandalone = (): boolean =>
   typeof window !== 'undefined' &&
   (window.matchMedia?.('(display-mode: standalone)').matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true);

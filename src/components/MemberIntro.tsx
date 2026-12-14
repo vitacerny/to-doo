@@ -1,7 +1,98 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Users, Bell, PartyPopper } from 'lucide-react';
+import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Users, Bell, PartyPopper, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LATEST_WHATS_NEW_ID, unseenWhatsNew } from '../data/whatsNew';
+import { isIos, isStandalone } from '../services/pushService';
+
+// Nabídka instalace (Android / Chrome / Edge) – zachytíme ji hned po startu aplikace
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+let deferredInstall: InstallPromptEvent | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstall = e as InstallPromptEvent;
+  });
+}
+
+const isAndroid = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
+/** Po průvodci: „Chceš mít to-doo na ploše?“ a případně návod */
+const InstallOffer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [guide, setGuide] = useState<React.ReactNode | null>(null);
+
+  const yes = async () => {
+    if (deferredInstall) {
+      try {
+        await deferredInstall.prompt();
+        await deferredInstall.userChoice;
+      } catch { /* nic */ }
+      deferredInstall = null;
+      onClose();
+      return;
+    }
+    if (isIos()) {
+      setGuide(
+        <ol className="list-decimal pl-5 space-y-1.5">
+          <li>Otevři tuhle stránku v <strong>Safari</strong> (v jiném prohlížeči to na iPhonu nejde).</li>
+          <li>Dole klepni na tlačítko <strong>Sdílet</strong> (čtverec se šipkou nahoru).</li>
+          <li>Sjeď níž a zvol <strong>„Přidat na plochu“</strong>, pak vpravo nahoře <strong>Přidat</strong>.</li>
+          <li>Na ploše najdeš ikonu to-doo – odteď appku otevírej přes ni.</li>
+        </ol>
+      );
+    } else if (isAndroid()) {
+      setGuide(
+        <ol className="list-decimal pl-5 space-y-1.5">
+          <li>V prohlížeči (Chrome) klepni vpravo nahoře na <strong>⋮</strong>.</li>
+          <li>Zvol <strong>„Přidat na plochu“</strong> nebo <strong>„Instalovat aplikaci“</strong> a potvrď.</li>
+          <li>Na ploše najdeš ikonu to-doo – odteď appku otevírej přes ni.</li>
+        </ol>
+      );
+    } else {
+      setGuide(
+        <ol className="list-decimal pl-5 space-y-1.5">
+          <li>V Chromu nebo Edge klikni vpravo v adresním řádku na ikonu <strong>instalace</strong> (monitor se šipkou / ⊕).</li>
+          <li>Případně v menu <strong>⋯ / ⋮</strong> zvol <strong>„Instalovat to-doo“</strong> (v Chromu pod „Uložit a sdílet“).</li>
+          <li>Appka se pak otevírá ve vlastním okně a najdeš ji v nabídce Start.</li>
+        </ol>
+      );
+    }
+  };
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none">
+      <div className="pointer-events-auto bg-white max-w-md w-full rounded-2xl shadow-2xl border-2 border-indigo-200 p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center shrink-0">
+            <Smartphone className="w-6 h-6 text-indigo-600" />
+          </div>
+          <h3 className="text-base font-extrabold text-slate-900">
+            {guide ? 'Jak na to' : 'Chceš mít to-doo na ploše?'}
+          </h3>
+        </div>
+        {guide ? (
+          <>
+            <div className="text-sm text-slate-600">{guide}</div>
+            <button onClick={onClose} className="w-full py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer">
+              Hotovo
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-slate-600">Otevřeš ho pak jedním klepnutím jako normální aplikaci (a na iPhonu ti budou chodit i oznámení).</p>
+            <div className="flex gap-2">
+              <button onClick={onClose} className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 text-sm font-bold hover:bg-slate-50 cursor-pointer">
+                Teď ne
+              </button>
+              <button onClick={yes} className="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer">
+                Ano
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const PLANNER_SUBTAB_EVENT = 'todoo:planner-subtab';
 export type AppModule = 'projects' | 'planner' | 'christmas' | 'family';
@@ -28,6 +119,7 @@ export const MemberIntro: React.FC<{
   const { userProfile, updateMyProfile } = useAuth();
   const [step, setStep] = useState(0);
   const [closed, setClosed] = useState(false);
+  const [askInstall, setAskInstall] = useState(false);
 
   const isMember = userProfile?.familyRole === 'member';
   const showTour = isMember && !userProfile?.introSeen && !closed;
@@ -100,6 +192,7 @@ export const MemberIntro: React.FC<{
 
   const finishTour = () => {
     setClosed(true);
+    if (!isStandalone()) setAskInstall(true);
     // novinky z doby před příchodem do rodiny nový člen vidět nepotřebuje
     updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
   };
@@ -108,6 +201,8 @@ export const MemberIntro: React.FC<{
     setClosed(true);
     updateMyProfile({ whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
   };
+
+  if (askInstall) return <InstallOffer onClose={() => setAskInstall(false)} />;
 
   if (showTour) {
     const last = step >= steps.length - 1;
