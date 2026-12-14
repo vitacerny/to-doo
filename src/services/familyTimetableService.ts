@@ -5,7 +5,7 @@ import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'fi
 import { db } from '../firebase';
 import { FamilyTimetable, SchoolClassRef, UserProfile } from '../types';
 import { resetActiveSchedule, setActiveSchedule, getActiveCacheId } from '../data/schoolTimetable';
-import { buildTimetable, cacheIdFor, fetchClassTimetable, getCachedRaw, usesBuiltInTimetable } from './classTimetableService';
+import { buildTimetable, cacheIdFor, fetchClassTimetable, getCachedRaw, scheduleOptionsFor, usesBuiltInTimetable } from './classTimetableService';
 
 const COLLECTION = 'family_timetables';
 
@@ -79,5 +79,5 @@ export async function activateFamilyTimetable(t: FamilyTimetable): Promise<void>
       if (!raw) throw err; // bez sítě aspoň starší kopie
     }
   }
-  setActiveSchedule(t.className, buildTimetable(raw!, t.className, t.groups), expectedCacheId(t));
+  setActiveSchedule(t.className, buildTimetable(raw!, t.className, t.groups), expectedCacheId(t), scheduleOptionsFor(raw!));
 }

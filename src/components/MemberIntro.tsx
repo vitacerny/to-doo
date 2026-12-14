@@ -150,7 +150,7 @@ export const MemberIntro: React.FC<{
       icon: <Newspaper className="w-6 h-6 text-indigo-600" />,
       title: 'Souhrny',
       text: hasSummaries
-        ? 'Ranní, hlavní a odpolední přehled dne. Souhrny už máš zapnuté – najdeš je tady.'
+        ? 'Ranní, hlavní a odpolední přehled dne. Souhrny máš povolené – tady si vybereš, které chceš a v kolik ti mají chodit.'
         : 'Ranní, hlavní a odpolední přehled dne. Zapneš je tlačítkem „Zapnout souhrny“, schválit je musí admin rodiny.',
       module: 'planner',
       subTab: 'summaries',

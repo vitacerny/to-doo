@@ -7,6 +7,8 @@ import {
   PERIODS,
   WeekTimetable,
   TimetableLesson,
+  LessonPeriod,
+  ScheduleOptions,
   setActiveSchedule,
   resetActiveSchedule
 } from '../data/schoolTimetable';
@@ -29,6 +31,102 @@ export interface ClassTimetableRaw {
   classId: string;
   atoms: ClassAtom[];
   fetchedAt: string;
+  periods?: LessonPeriod[]; // vlastní časy hodin (jiná škola než GHB)
+}
+
+// ---------- ZŠ Lučice (www.zsmslucice.cz) ----------
+// Rozvrh je obyčejná HTML stránka: jedna tabulka na den (PO … PÁ), v hlavičce časy hodin,
+// v řádcích třídy 1. – 5. Změny v rozvrhu škola nezveřejňuje.
+// Id třídy v appce: 'zsl-<ročník>'.
+
+export type SchoolKey = 'ghb' | 'lucice';
+export const LUCICE_URL = 'https://www.zsmslucice.cz/zakladni-skola/rozvrh-hodin/';
+export const isLuciceClass = (classId?: string | null) => !!classId && classId.startsWith('zsl-');
+export const LUCICE_CLASSES: SchoolClassRef[] = [1, 2, 3, 4, 5].map(n => ({ id: `zsl-${n}`, name: `${n}. tř. Lučice` }));
+
+/** Nastavení aktivního rozvrhu podle školy (časy hodin, suplování) */
+export const scheduleOptionsFor = (raw: ClassTimetableRaw): ScheduleOptions =>
+  isLuciceClass(raw.classId) ? { periods: raw.periods, hasChanges: false } : {};
+
+const decodeCell = (html: string) => html
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ')
+  .replace(/&ndash;|&mdash;/g, '–')
+  .replace(/&amp;/g, '&')
+  .replace(/&[a-z]+;/gi, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const LUCICE_DAYS: Record<string, number> = { 'PO': 1, 'ÚT': 2, 'UT': 2, 'ST': 3, 'ČT': 4, 'CT': 4, 'PÁ': 5, 'PA': 5 };
+
+const toHHMM = (h: string, m: string) => `${h.padStart(2, '0')}:${m}`;
+
+/** Přečte rozvrh všech tříd ze stránky ZŠ Lučice */
+export function parseLuciceTimetable(html: string): { periods: LessonPeriod[]; byGrade: Map<number, ClassAtom[]> } {
+  const periods = new Map<number, LessonPeriod>();
+  const byGrade = new Map<number, ClassAtom[]>();
+  for (const table of html.match(/<table[\s\S]*?<\/table>/gi) || []) {
+    const rows = (table.match(/<tr[\s\S]*?<\/tr>/gi) || []).map(tr =>
+      [...tr.matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/gi)].map(c => ({
+        span: Number(/colspan="?(\d+)/i.exec(c[1])?.[1] || 1),
+        text: decodeCell(c[2])
+      })));
+    if (rows.length < 2) continue;
+    const day = LUCICE_DAYS[rows[0][0]?.text.toUpperCase() || ''];
+    if (!day) continue;
+
+    // Hlavička: sloupce tabulky -> číslo hodiny (sloučená buňka = jedna hodina s více sloupci,
+    // např. odpolední blok, kde se střídá sudý a lichý týden)
+    const colPeriod: number[] = [];
+    rows[0].slice(1).forEach((cell, idx) => {
+      const period = idx + 1;
+      const t = /(\d{1,2})[.:](\d{2})\s*[-–]\s*(\d{1,2})[.:](\d{2})/.exec(cell.text);
+      if (t && !periods.has(period)) periods.set(period, { period, startTime: toHHMM(t[1], t[2]), endTime: toHHMM(t[3], t[4]) });
+      for (let k = 0; k < cell.span; k++) colPeriod.push(period);
+    });
+
+    for (const row of rows.slice(1)) {
+      const grade = Number(/^(\d)\./.exec(row[0]?.text || '')?.[1]);
+      if (!grade) continue;
+      const atoms = byGrade.get(grade) || [];
+      let col = 0;
+      for (const cell of row.slice(1)) {
+        const period = colPeriod[col];
+        col += cell.span;
+        if (!period || !cell.text) continue;
+        const even = /\bsud[ýy]/i.test(cell.text);
+        const odd = /\blich[ýy]/i.test(cell.text);
+        const subject = cell.text.replace(/(^|\s)(sud[ýy]|lich[ýy])(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+        if (!subject) continue;
+        atoms.push({
+          day,
+          period,
+          subject,
+          teacher: '',
+          room: '',
+          group: '',
+          groupFull: '',
+          ...(even ? { weekType: 'even' as const } : odd ? { weekType: 'odd' as const } : {})
+        });
+      }
+      byGrade.set(grade, atoms);
+    }
+  }
+  return { periods: [...periods.values()].sort((a, b) => a.period - b.period), byGrade };
+}
+
+async function fetchLuciceTimetable(classId: string): Promise<ClassTimetableRaw> {
+  const grade = Number(classId.replace('zsl-', ''));
+  const html = await fetchFirstHtml(
+    ['/api-lucice', '/api/lucice', LUCICE_URL, ...proxied(LUCICE_URL)],
+    h => /<table/i.test(h) && /\bP[OÁ]\b|ÚT/.test(h)
+  );
+  const { periods, byGrade } = parseLuciceTimetable(html);
+  const atoms = byGrade.get(grade) || [];
+  if (atoms.length === 0) throw new Error(`Rozvrh ${grade}. třídy ZŠ Lučice se nepodařilo přečíst.`);
+  const raw: ClassTimetableRaw = { classId, atoms, periods, fetchedAt: new Date().toISOString() };
+  saveRaw(raw);
+  return raw;
 }
 
 export interface ClassGroupOption {
@@ -110,6 +208,7 @@ const periodFromBegin = (begin: string): number | undefined => {
 
 /** Stálý rozvrh třídy ze stránky Bakalářů (všechny skupiny) */
 export async function fetchClassTimetable(classId: string): Promise<ClassTimetableRaw> {
+  if (isLuciceClass(classId)) return fetchLuciceTimetable(classId);
   const target = `${BAKALARI}/Permanent/Class/${encodeURIComponent(classId)}`;
   const html = await fetchFirstHtml(
     [`/api-rozvrh/Permanent/Class/${encodeURIComponent(classId)}`, `/api/rozvrh?class=${encodeURIComponent(classId)}`, target, ...proxied(target)],
@@ -276,7 +375,7 @@ export function applyProfileSchedule(p: UserProfile | null): boolean {
   const raw = getCachedRaw(p.schoolClass.id);
   if (!raw) return false;
   const groups = p.schoolGroups || [];
-  setActiveSchedule(p.schoolClass.name, buildTimetable(raw, p.schoolClass.name, groups), cacheIdFor(p.schoolClass, groups));
+  setActiveSchedule(p.schoolClass.name, buildTimetable(raw, p.schoolClass.name, groups), cacheIdFor(p.schoolClass, groups), scheduleOptionsFor(raw));
   return true;
 }
 

@@ -5,7 +5,8 @@ import {
   getActiveCacheId,
   TimetableLesson,
   getUserGroupTokens,
-  getUserSubjects
+  getUserSubjects,
+  activeScheduleHasChanges
 } from '../data/schoolTimetable';
 
 export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'other';
@@ -349,6 +350,11 @@ export function getSuplovaniCacheAgeMinutes(): number {
  * Pokusí se načíst aktuální suplování z GHB (včetně uplynulých dnů aktuálního týdne a dalších dostupných dnů dopředu)
  */
 export async function fetchMultiDaySuplovani(): Promise<MultiDaySubstitutionResult> {
+  // Škola aktivního rozvrhu změny nezveřejňuje (ZŠ Lučice) – nic nestahujeme
+  if (!activeScheduleHasChanges()) {
+    return { days: [], fetchTimestamp: new Date().toISOString(), source: 'cached' };
+  }
+
   const directBakalariUrl = 'https://ghb.bakalari.cz/next/zmeny.aspx';
   const urlsToTry = [
     '/api-suplovani', // 1. Vite lokální proxy (plně funkční při `npm run dev`)

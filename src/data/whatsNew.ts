@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-14-lucice',
+    date: '2026-12-14',
+    items: [
+      "Při přidávání rozvrhu teď vybíráš i školu – kromě GHB i ZŠ Lučice (1. – 5. třída, bez změn v rozvrhu).",
+    ],
+  },
+  {
     id: '2026-12-14-souhrny',
     date: '2026-12-14',
     items: [

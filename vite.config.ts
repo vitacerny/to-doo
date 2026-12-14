@@ -23,6 +23,11 @@ export default defineConfig({
         target: 'https://ghb.bakalari.cz',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api-rozvrh/, '/Timetable/Public')
+      },
+      '/api-lucice': {
+        target: 'https://www.zsmslucice.cz',
+        changeOrigin: true,
+        rewrite: () => '/zakladni-skola/rozvrh-hodin/'
       }
     }
   },

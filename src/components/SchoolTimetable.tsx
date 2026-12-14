@@ -55,6 +55,8 @@ import {
   getActiveLesson,
   getActiveClassName,
   getActiveCacheId,
+  getActivePeriods,
+  activeScheduleHasChanges,
   TIMETABLE_CHANGED_EVENT,
   LessonPeriod,
   TimetableLesson
@@ -134,7 +136,7 @@ export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: s
   }
 
   if (maxPeriod === -1) return null;
-  const pObj = PERIODS.find(p => p.period === maxPeriod);
+  const pObj = getActivePeriods().find(p => p.period === maxPeriod);
   return {
     period: maxPeriod,
     endTime: pObj ? pObj.endTime : '16:10'
@@ -176,6 +178,8 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
   const { currentUser } = useAuth();
   const className = getActiveClassName();
   const userId = currentUser?.uid || 'guest';
+  // Škola bez zveřejněných změn (ZŠ Lučice): žádné suplování, jen stálý rozvrh
+  const hasChanges = activeScheduleHasChanges();
 
   // Výchozí týden: Aktuální týden
   const [selectedDate, setSelectedDate] = useState<Date>(() => {
@@ -385,6 +389,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
       </div>
 
       {/* Banner online suplování GHB */}
+      {hasChanges ? (
       <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -494,8 +499,15 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
           </div>
         )}
       </div>
+      ) : (
+        <div className="bg-white border border-slate-200/90 rounded-2xl px-4 py-3 shadow-sm text-xs text-slate-500 flex items-center gap-2">
+          <Info className="w-4 h-4 text-slate-400 shrink-0" />
+          Tahle škola změny v rozvrhu (suplování) nezveřejňuje – zobrazuje se stálý rozvrh.
+        </div>
+      )}
 
-      {/* Banner o aktivním střídání pro tento týden */}
+      {/* Banner o aktivním střídání pro tento týden (jen ručně opsaný rozvrh 8.A) */}
+      {getActiveCacheId() === '' && (
       <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5 text-indigo-950">
           <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
@@ -516,6 +528,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
           <span>Číslo týdne: #{isoWeek}</span>
         </div>
       </div>
+      )}
 
       {/* ROZVRHOVÁ TABULKA */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
@@ -525,7 +538,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
             <thead>
               <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
                 <th className="py-3 px-3 w-16 text-center border-r border-slate-200">Den</th>
-                {PERIODS.map(p => (
+                {getActivePeriods().map(p => (
                   <th key={p.period} className="py-2.5 px-2 text-center border-r border-slate-100 last:border-r-0 min-w-[70px]">
                     <div className="text-sm font-extrabold text-slate-800">{p.period}</div>
                     <div className="text-[10px] font-medium text-slate-400 lowercase tracking-tight">
@@ -555,7 +568,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                     </td>
 
                     {/* Hodiny 0 - 9 */}
-                    {PERIODS.map(period => {
+                    {getActivePeriods().map(period => {
                       const eff: EffectiveLesson | undefined = effective[period.period];
 
                       if (!eff) {

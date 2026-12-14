@@ -6,8 +6,16 @@ import {
   fetchClassList,
   fetchClassTimetable,
   getGroupQuestions,
-  GroupQuestion
+  GroupQuestion,
+  isLuciceClass,
+  LUCICE_CLASSES,
+  SchoolKey
 } from '../services/classTimetableService';
+
+const SCHOOLS: { key: SchoolKey; label: string; note: string }[] = [
+  { key: 'ghb', label: 'GHB', note: 'Gymnázium – rozvrh i suplování z Bakalářů' },
+  { key: 'lucice', label: 'ZŠ Lučice', note: '1. – 5. třída, stálý rozvrh (bez změn)' },
+];
 
 /**
  * Volba třídy a skupin – podle ní se načte rozvrh a suplování z Bakalářů.
@@ -25,6 +33,8 @@ export const ClassPicker: React.FC<{
   const { userProfile, saveSchoolClass } = useAuth();
   const [classes, setClasses] = useState<SchoolClassRef[] | null>(null);
   const [classId, setClassId] = useState<string>(initialClassId ?? userProfile?.schoolClass?.id ?? '');
+  // Škola se volí jako první; u existující volby se odvodí z id třídy
+  const [school, setSchool] = useState<SchoolKey | null>(() => (classId ? (isLuciceClass(classId) ? 'lucice' : 'ghb') : null));
   const [questions, setQuestions] = useState<GroupQuestion[] | null>(null);
   const [groups, setGroups] = useState<Set<string>>(new Set(initialGroups ?? userProfile?.schoolGroups ?? []));
   const [loading, setLoading] = useState(false);
@@ -32,14 +42,28 @@ export const ClassPicker: React.FC<{
   const [error, setError] = useState<string | null>(null);
 
   const loadClasses = () => {
+    if (!school) return;
     setError(null);
+    if (school === 'lucice') {
+      setClasses(LUCICE_CLASSES);
+      return;
+    }
     setLoading(true);
     fetchClassList()
       .then(setClasses)
       .catch(err => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => setLoading(false));
   };
-  useEffect(loadClasses, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(loadClasses, [school]);
+
+  const pickSchool = (key: SchoolKey) => {
+    if (key === school) return;
+    setSchool(key);
+    setClasses(null);
+    setClassId('');
+    setGroups(new Set());
+  };
 
   // Po výběru třídy stáhneme její rozvrh, abychom se mohli zeptat na skupiny
   useEffect(() => {
@@ -99,7 +123,7 @@ export const ClassPicker: React.FC<{
           </div>
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">{title || 'Zvolte svou třídu'}</h2>
-            <p className="text-xs text-slate-500">Podle třídy se načte rozvrh a změny v rozvrhu (suplování) z Bakalářů.</p>
+            <p className="text-xs text-slate-500">Vyber školu a třídu – podle ní se načte rozvrh (u GHB i změny v rozvrhu z Bakalářů).</p>
           </div>
         </div>
 
@@ -115,6 +139,26 @@ export const ClassPicker: React.FC<{
           </div>
         )}
 
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Škola</label>
+          <div className="grid grid-cols-2 gap-2">
+            {SCHOOLS.map(sc => (
+              <button
+                key={sc.key}
+                type="button"
+                onClick={() => pickSchool(sc.key)}
+                className={`text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
+                  school === sc.key ? 'border-indigo-600 bg-indigo-50' : 'border-slate-300 hover:border-slate-400'
+                }`}
+              >
+                <div className={`text-sm font-extrabold ${school === sc.key ? 'text-indigo-700' : 'text-slate-800'}`}>{sc.label}</div>
+                <div className="text-[11px] text-slate-500">{sc.note}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {school && (
         <div>
           <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Třída</label>
           {classes ? (
@@ -141,8 +185,16 @@ export const ClassPicker: React.FC<{
             </div>
           )}
         </div>
+        )}
 
-        {classId && (
+        {classId && isLuciceClass(classId) && (
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            {loading && <RefreshCw className="w-4 h-4 animate-spin" />}
+            {loading ? 'Načítám rozvrh ze stránek školy…' : questions ? 'Rozvrh je načtený, stačí uložit.' : ''}
+          </div>
+        )}
+
+        {classId && !isLuciceClass(classId) && (
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider">Skupiny</label>

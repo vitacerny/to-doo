@@ -126,12 +126,26 @@ recomputeDerived();
 
 export const TIMETABLE_CHANGED_EVENT = 'timetable_changed';
 
+// Časy hodin aktivní školy (GHB = PERIODS) a jestli škola zveřejňuje změny v rozvrhu (suplování)
+let activePeriods: LessonPeriod[] = PERIODS;
+let activeHasChanges = true;
+
+export interface ScheduleOptions {
+  periods?: LessonPeriod[]; // jiná škola = jiné časy hodin
+  hasChanges?: boolean; // false = škola nezveřejňuje změny (ZŠ Lučice)
+}
+
 /** Přepne aktivní rozvrh (cacheId odliší mezipaměť suplování; '' = výchozí 8.A) */
-export function setActiveSchedule(className: string, timetable: WeekTimetable, cacheId: string): void {
-  if (className === activeClassName && timetable === activeTimetable && cacheId === activeCacheId) return;
+export function setActiveSchedule(className: string, timetable: WeekTimetable, cacheId: string, opts: ScheduleOptions = {}): void {
+  const periods = opts.periods || PERIODS;
+  const hasChanges = opts.hasChanges !== false;
+  if (className === activeClassName && timetable === activeTimetable && cacheId === activeCacheId
+    && periods === activePeriods && hasChanges === activeHasChanges) return;
   activeClassName = className;
   activeTimetable = timetable;
   activeCacheId = cacheId;
+  activePeriods = periods;
+  activeHasChanges = hasChanges;
   recomputeDerived();
   try {
     window.dispatchEvent(new Event(TIMETABLE_CHANGED_EVENT));
@@ -148,6 +162,8 @@ export function resetActiveSchedule(): void {
 export const getActiveClassName = () => activeClassName;
 export const getActiveTimetable = () => activeTimetable;
 export const getActiveCacheId = () => activeCacheId;
+export const getActivePeriods = () => activePeriods;
+export const activeScheduleHasChanges = () => activeHasChanges;
 export const getUserGroupTokens = () => userGroupTokens;
 export const getUserSubjects = () => userSubjects;
 
