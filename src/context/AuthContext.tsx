@@ -30,7 +30,7 @@ interface AuthContextType {
   /** Osobní účet založí rodinu a stane se jejím adminem (škola i všechna data zůstávají) */
   createFamily: () => Promise<void>;
   /** Uloží drobné údaje vlastního profilu (např. že člen viděl průvodce / novinky) */
-  updateMyProfile: (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings'>) => Promise<void>;
+  updateMyProfile: (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen'>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -180,7 +180,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUserProfile({ ...userProfile, schoolClass, schoolGroups: groups });
   };
 
-  const updateMyProfile = async (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings'>) => {
+  const updateMyProfile = async (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen'>) => {
     if (!currentUser || !userProfile) return;
     setUserProfile({ ...userProfile, ...data });
     await setDoc(doc(db, 'users', currentUser.uid), { uid: currentUser.uid, ...data }, { merge: true });

@@ -16,6 +16,7 @@ export interface UserProfile {
   familyRole?: 'admin' | 'member';
   username?: string; // přihlašovací jméno člena rodiny
   introSeen?: boolean; // člen rodiny už prošel úvodním průvodcem
+  giftsIntroSeen?: boolean; // člen už ví, k čemu je záložka Dárky (v průvodci nebo po pozdějším povolení)
   whatsNewSeen?: string; // id poslední viděné novinky („Teď umíme i tohle!“)
   // Člen rodiny: které souhrny chce a v kolik (admin má pevné časy podle svého dne)
   summarySettings?: SummarySettings;

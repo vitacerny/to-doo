@@ -194,7 +194,18 @@ export const MemberIntro: React.FC<{
     setClosed(true);
     if (!isStandalone()) setAskInstall(true);
     // novinky z doby před příchodem do rodiny nový člen vidět nepotřebuje
-    updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
+    // kdo měl Dárky už v průvodci, nepotřebuje o nich později zvláštní vysvětlení
+    updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID, ...(hasGifts ? { giftsIntroSeen: true } : {}) })
+      .catch(err => console.warn(err));
+  };
+
+  // Dárky povolené až po průvodci: jednou krátce vysvětlit, k čemu jsou
+  const [giftsClosed, setGiftsClosed] = useState(false);
+  const showGiftsIntro = isMember && hasGifts && !!userProfile?.introSeen && !userProfile?.giftsIntroSeen && !giftsClosed && !askInstall;
+  const closeGiftsIntro = (open: boolean) => {
+    setGiftsClosed(true);
+    if (open) onGoTo('christmas');
+    updateMyProfile({ giftsIntroSeen: true }).catch(err => console.warn(err));
   };
 
   const closeNews = () => {
@@ -265,6 +276,32 @@ export const MemberIntro: React.FC<{
           <button onClick={closeNews} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer">
             Super, díky!
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (showGiftsIntro) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto bg-white max-w-md w-full rounded-2xl shadow-2xl border-2 border-rose-200 p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-rose-50 flex items-center justify-center shrink-0">
+              <Gift className="w-6 h-6 text-rose-500" />
+            </div>
+            <h3 className="text-base font-extrabold text-slate-900">Máš novou záložku Dárky</h3>
+          </div>
+          <p className="text-sm text-slate-600">
+            Tvůj soukromý seznam dárků – komu co dáš, za kolik a jestli je to zatím nápad, nebo už koupené a zabalené. Nikdo jiný ho nevidí, ani admin.
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => closeGiftsIntro(false)} className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 text-sm font-bold hover:bg-slate-50 cursor-pointer">
+              Rozumím
+            </button>
+            <button onClick={() => closeGiftsIntro(true)} className="flex-1 py-2 rounded-xl bg-rose-500 text-white text-sm font-bold hover:bg-rose-600 cursor-pointer">
+              Ukázat Dárky
+            </button>
+          </div>
         </div>
       </div>
     );
