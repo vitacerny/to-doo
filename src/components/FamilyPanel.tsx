@@ -15,6 +15,11 @@ import {
   usernameSlug
 } from '../services/familyService';
 
+// Adresa appky do textu s přihlášením (z localhostu se pošle ostrá adresa)
+const APP_URL = /localhost|127\.0\.0\.1/.test(window.location.hostname)
+  ? 'https://to-doo-six.vercel.app'
+  : window.location.origin;
+
 const inputCls =
   'w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent';
 
@@ -103,6 +108,7 @@ export const FamilyPanel: React.FC = () => {
               key={m.uid}
               member={m}
               secret={isAdmin ? secretByUid.get(m.uid) : undefined}
+              familyCode={familyId}
               isMe={m.uid === userProfile?.uid}
               gifts={m.familyRole === 'admin' || !!family?.giftsMembers?.includes(m.uid)}
               onToggleGifts={isAdmin && m.familyRole !== 'admin'
@@ -197,13 +203,34 @@ const FamilyHeader: React.FC<{ family: Family | null; familyId: string; isAdmin:
 const MemberRow: React.FC<{
   member: UserProfile;
   secret?: FamilyMemberSecret;
+  familyCode: string;
   isMe: boolean;
   gifts: boolean;
   onToggleGifts?: (on: boolean) => void;
   summaries: boolean;
   onToggleSummaries?: (on: boolean) => void;
-}> = ({ member, secret, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
+}> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
   const [showPassword, setShowPassword] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Text s přihlašovacími údaji k poslání (např. na WhatsApp)
+  const copyLogin = async () => {
+    if (!secret) return;
+    const text = [
+      `Ahoj! Tady je přihlášení do naší rodinné appky to-doo: ${APP_URL}`,
+      'Otevři odkaz, zvol „Člen rodiny“ a zadej:',
+      `Kód rodiny: ${familyCode}`,
+      `Přihlašovací jméno: ${secret.username}`,
+      `Heslo: ${secret.password}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt('Zkopíruj si text (Ctrl+C):', text);
+    }
+  };
   return (
     <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
       <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold uppercase shrink-0">
@@ -243,6 +270,16 @@ const MemberRow: React.FC<{
             title={showPassword ? 'Skrýt heslo' : 'Zobrazit heslo'}
           >
             {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            onClick={copyLogin}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+              copied ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
+            }`}
+            title="Zkopíruje text s odkazem na appku, kódem rodiny, jménem a heslem – stačí ho vložit do WhatsAppu"
+          >
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? 'Zkopírováno' : 'Kopírovat přihlášení'}
           </button>
         </div>
       )}
