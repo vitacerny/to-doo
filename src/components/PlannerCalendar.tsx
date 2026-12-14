@@ -373,6 +373,18 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     return result.sort((x, y) => x.ev.date.localeCompare(y.ev.date) || (x.ev.startTime || '').localeCompare(y.ev.startTime || ''));
   }, [events, pendingCompensations]);
 
+  // Úklid: čekající náhrada, za kterou už v kalendáři náhradní hodina je, ze seznamu zmizí
+  useEffect(() => {
+    if (!currentUser) return;
+    const norm = (x?: string) => (x || '').trim().toLowerCase();
+    for (const pc of pendingCompensations) {
+      const label = `Náhradní hodina za ${format(new Date(pc.originalDate + 'T12:00:00'), 'd. M. yyyy')}`;
+      const done = events.some(e => e.category === 'tutoring' && e.description === label
+        && norm(e.tutoring?.studentColor) === norm(pc.studentColor));
+      if (done) removePendingCompensation(currentUser.uid, pc.id);
+    }
+  }, [events, pendingCompensations, currentUser]);
+
   const handleDeleteStaleEvents = async () => {
     if (!window.confirm(`Opravdu smazat ${staleEventCandidates.length} hodin? Smaže se na všech zařízeních.`)) return;
     const toRebalance = new Map<string, { seriesId?: string; studentColor?: string }>();
@@ -1597,6 +1609,19 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     </p>
                   </div>
 
+                  <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentUser && window.confirm(`Odebrat hodinu z ${format(new Date(comp.originalDate + 'T12:00:00'), 'd. M. yyyy')} (${comp.studentColor}) ze seznamu k nahrazení? Použij, když už je nahrazená.`)) {
+                        removePendingCompensation(currentUser.uid, comp.id);
+                      }
+                    }}
+                    className="px-2 py-1.5 border border-amber-300 text-amber-800 hover:bg-amber-100 font-bold rounded-lg text-xs transition cursor-pointer"
+                    title="Už je nahrazená – odebrat ze seznamu"
+                  >
+                    Už nahrazeno
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1608,6 +1633,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     <span>Nahradit</span>
                     <span>➔</span>
                   </button>
+                  </div>
                 </div>
               );
             })}
@@ -2886,7 +2912,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                                 selectedCompensationBlock.date,
                                 curStart,
                                 curEnd,
-                                compensationChosenPlace
+                                compensationChosenPlace,
+                                // hodina vybraná ze seznamu „k nahrazení“ se z něj po naplánování odebere
+                                pendingCompensations.some(c => c.id === ev.id) ? ev.id : undefined
                               );
                             }}
                             className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-2xl text-xs shadow-md transition cursor-pointer flex items-center justify-center gap-2"
