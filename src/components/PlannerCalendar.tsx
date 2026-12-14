@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
@@ -642,6 +642,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     }
   };
 
+  // Důrazné připomenutí před uložením doučování do kanclu: nejdřív ověřit, že je tam volno
+  const [officeCheck, setOfficeCheck] = useState<{ when: string; resume: () => void } | null>(null);
+  const [officeChecked, setOfficeChecked] = useState(false);
+  const officeConfirmedRef = useRef(false);
+  const askOfficeCheck = (when: string, resume: () => void) => {
+    setOfficeChecked(false);
+    setOfficeCheck({ when, resume });
+  };
+
   // Save Event(s)
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -650,6 +659,24 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     if (category === 'tutoring' && tutoringType === 'private' && tutoringPlace === 'office') {
       alert('Pravidlo: Soukromá doučování nemohou být v kanclu!');
       return;
+    }
+
+    // Doučování v kanclu (nové, přesunuté do kanclu nebo v kanclu na jiný čas): nejdřív ověřit volno
+    const officeConfirmed = officeConfirmedRef.current;
+    officeConfirmedRef.current = false;
+    if (category === 'tutoring' && tutoringPlace === 'office' && !officeConfirmed) {
+      const placeChanged = !editingEvent || editingEvent.tutoring?.place !== 'office';
+      const whenChanged = !!editingEvent && (eventDate !== editingEvent.date || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || ''));
+      if (placeChanged || whenChanged) {
+        const when = !editingEvent && isRecurring
+          ? `všechny termíny opakování (${startTime}${endTime ? '–' + endTime : ''})`
+          : `${format(new Date(eventDate + 'T12:00:00'), 'EEEE d. M.', { locale: cs })}${startTime ? `, ${startTime}${endTime ? '–' + endTime : ''}` : ''}`;
+        askOfficeCheck(when, () => {
+          officeConfirmedRef.current = true;
+          handleSaveEvent({ preventDefault: () => {} } as React.FormEvent);
+        });
+        return;
+      }
     }
 
     // Jednorázové doučování nesmí zasahovat do bloku "Nemůžu".
@@ -1221,7 +1248,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     sTime: string, 
     eTime: string, 
     chosenPlace?: TutoringPlace, 
-    compIdToRemove?: string
+    compIdToRemove?: string,
+    officeConfirmed = false
   ) => {
     if (!currentUser || !ev.tutoring) return;
 
@@ -1235,13 +1263,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     }
 
     // Upozornění před uložením jakékoliv náhradní hodiny v kanclu
-    if (finalPlace === 'office') {
-      const confirmOffice = window.confirm(
-        '⚠️ UPOZORNĚNÍ NA KANCL:\nTato náhradní hodina bude probíhat v kanclu. Nejdříve se prosím podívejte, jestli je tam volno!\n\nChcete pokračovat a hodinu uložit?'
+    if (finalPlace === 'office' && !officeConfirmed) {
+      askOfficeCheck(
+        `${format(new Date(targetDate + 'T12:00:00'), 'EEEE d. M.', { locale: cs })}, ${sTime}–${eTime}`,
+        () => handleScheduleCompensation(ev, targetDate, sTime, eTime, chosenPlace, compIdToRemove, true)
       );
-      if (!confirmOffice) {
-        return;
-      }
+      return;
     }
 
     try {
@@ -2347,6 +2374,58 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       )}
 
       {/* DETAIL MODAL (Pouze zobrazení informací o hodině + tlačítka pro změnu stavu a úpravu) */}
+      {officeCheck && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border-4 border-amber-400 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="bg-amber-400 px-5 py-4 flex items-center gap-3">
+              <AlertCircle className="w-8 h-8 text-amber-950 shrink-0" />
+              <div>
+                <div className="text-lg font-black text-amber-950 uppercase tracking-wide">Je kancl volný?</div>
+                <div className="text-xs font-bold text-amber-900">Doučování se ukládá do kanclu</div>
+              </div>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-slate-700">
+                Než hodinu uložíš, <strong>ověř si, že je kancl v tuhle dobu opravdu volný</strong>:
+              </p>
+              <div className="text-center text-base font-extrabold text-slate-900 bg-amber-50 border border-amber-200 rounded-xl py-2.5 px-3">
+                {officeCheck.when}
+              </div>
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border-2 border-slate-200 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={officeChecked}
+                  onChange={e => setOfficeChecked(e.target.checked)}
+                  className="mt-0.5 w-5 h-5 accent-emerald-600 shrink-0"
+                />
+                <span className="text-sm font-bold text-slate-800">Ověřil jsem, že je kancl v tuto dobu volný</span>
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOfficeCheck(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Zpět
+                </button>
+                <button
+                  type="button"
+                  disabled={!officeChecked}
+                  onClick={() => {
+                    const resume = officeCheck.resume;
+                    setOfficeCheck(null);
+                    resume();
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 text-white text-sm font-extrabold hover:bg-amber-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Uložit do kanclu
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {viewingFamilyEvent && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setViewingFamilyEvent(null)}>
           <div className="bg-white rounded-3xl max-w-sm w-full shadow-2xl border border-slate-200 p-5 space-y-3" onClick={e => e.stopPropagation()}>
