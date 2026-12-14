@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-14-serie',
+    date: '2026-12-14',
+    items: [
+      "Opakovanou událost teď zrušíš najednou: otevři ji a klikni na „Zrušit opakování“ (smaže tento a všechny další termíny).",
+    ],
+  },
+  {
     id: '2026-12-13-rodina',
     date: '2026-12-13',
     items: [

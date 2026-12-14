@@ -41,6 +41,7 @@ import {
   Trash2, 
   Edit3, 
   X,
+  Repeat,
   Users,
   Lock,
   CheckSquare,
@@ -1317,6 +1318,23 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     }
   };
 
+  // Hromadné zrušení opakované události (ne doučování): smaže tento a všechny další termíny série,
+  // starší termíny zůstanou
+  const handleCancelSeries = async (ev: CalendarEvent) => {
+    if (!ev.recurringSeriesId) return;
+    const toDelete = events.filter(e => e.recurringSeriesId === ev.recurringSeriesId && e.date >= ev.date);
+    if (toDelete.length === 0) return;
+    const from = format(new Date(ev.date + 'T12:00:00'), 'd. M. yyyy');
+    if (!window.confirm(`Zrušit opakovanou událost „${ev.title}“ od ${from} dál?\n\nSmaže se ${toDelete.length} ${toDelete.length === 1 ? 'termín' : toDelete.length < 5 ? 'termíny' : 'termínů'}, starší termíny zůstanou.`)) return;
+    try {
+      for (const e of toDelete) await deleteCalendarEvent(e.id);
+      setViewingEvent(null);
+    } catch (err) {
+      console.error(err);
+      alert('Při rušení série nastala chyba – některé termíny možná zůstaly.');
+    }
+  };
+
   // Rychlá změna stavu doučování přímo z kalendáře nebo detailu
   const handleQuickStatusChange = async (ev: CalendarEvent, targetStatus: TutoringStatus, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -2478,7 +2496,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               </div>
 
               {/* Footer s tlačítky Zrušit a Upravit */}
-              <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+                <div className="flex flex-wrap items-center gap-1">
                 {tut ? (
                   <button
                     type="button"
@@ -2505,6 +2524,18 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     Smazat
                   </button>
                 )}
+                {ev.category !== 'tutoring' && ev.recurringSeriesId && (
+                  <button
+                    type="button"
+                    onClick={() => handleCancelSeries(ev)}
+                    className="flex items-center gap-1.5 px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold transition cursor-pointer"
+                    title="Smaže tento a všechny další termíny opakované události"
+                  >
+                    <Repeat className="w-4 h-4" />
+                    Zrušit opakování
+                  </button>
+                )}
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
