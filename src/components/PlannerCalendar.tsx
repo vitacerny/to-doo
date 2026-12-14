@@ -268,6 +268,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [visibility, setVisibility] = useState<EventVisibility>('family');
   // detail události jiného člena rodiny (jen ke čtení)
   const [viewingFamilyEvent, setViewingFamilyEvent] = useState<CalendarEvent | null>(null);
+  // „Zobrazit jen moje“ – skryje události ostatních členů rodiny (pamatuje si to zařízení)
+  const [onlyMine, setOnlyMine] = useState(() => localStorage.getItem('planner_only_mine') === '1');
+  const toggleOnlyMine = () => setOnlyMine(v => {
+    localStorage.setItem('planner_only_mine', v ? '0' : '1');
+    return !v;
+  });
   const [saving, setSaving] = useState(false);
   const [collisionWarning, setCollisionWarning] = useState<string | null>(null);
 
@@ -1417,7 +1423,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    [...events, ...familyEvents].forEach((ev) => {
+    [...events, ...(onlyMine ? [] : familyEvents)].forEach((ev) => {
       const arr = map.get(ev.date) || [];
       arr.push(ev);
       map.set(ev.date, arr);
@@ -1431,7 +1437,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       });
     });
     return map;
-  }, [events, familyEvents]);
+  }, [events, familyEvents, onlyMine]);
 
   const tasksByDate = useMemo(() => {
     const map = new Map<string, { task: Task; project?: Project }[]>();
@@ -1685,6 +1691,19 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           >
             Dnes
           </button>
+
+          {userProfile?.familyId && (
+            <button
+              onClick={toggleOnlyMine}
+              className={`flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                onlyMine ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'text-slate-700 bg-slate-100 hover:bg-slate-200'
+              }`}
+              title={onlyMine ? 'Zobrazit i události ostatních členů rodiny' : 'Skrýt události ostatních členů rodiny'}
+            >
+              <Users className="w-3.5 h-3.5" />
+              {onlyMine ? 'Jen moje' : 'Zobrazit jen moje'}
+            </button>
+          )}
 
           <h2 className="text-base sm:text-lg font-bold text-slate-800 capitalize ml-1">
             {viewMode === 'month' && format(currentDate, 'LLLL yyyy', { locale: cs })}

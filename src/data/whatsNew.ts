@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-14-jen-moje',
+    date: '2026-12-14',
+    items: [
+      "V kalendáři je tlačítko „Zobrazit jen moje“ – schová události ostatních členů rodiny.",
+    ],
+  },
+  {
     id: '2026-12-14-serie',
     date: '2026-12-14',
     items: [
