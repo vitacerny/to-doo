@@ -22,7 +22,8 @@ export const db = admin.firestore();
 webpush.setVapidDetails('https://to-doo-six.vercel.app', VAPID_PUBLIC_KEY, vapidPrivate.trim());
 
 /** Pošle jedno oznámení na všechna zařízení uživatele (nebo všech, když userId chybí). */
-export async function sendToUser(userId, payload) {
+// opts.ttl = jak dlouho (s) má push služba oznámení držet, když je zařízení offline (výchozí 1 h)
+export async function sendToUser(userId, payload, opts = {}) {
   let q = db.collection('push_subscriptions');
   if (userId) q = q.where('userId', '==', userId);
   const snap = await q.get();
@@ -30,7 +31,7 @@ export async function sendToUser(userId, payload) {
   for (const docSnap of snap.docs) {
     const { subscription } = docSnap.data();
     try {
-      await webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: 60 * 60 });
+      await webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: Math.round(opts.ttl || 60 * 60), urgency: 'high' });
       sent++;
     } catch (err) {
       // 404/410 = odběr už neplatí (odinstalovaná aplikace apod.) -> smažeme ho

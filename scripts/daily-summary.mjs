@@ -35,6 +35,9 @@ const TYPES = {
   afternoon: { label: 'Odpolední souhrn', from: 16 * 60, to: 24 * 60, sunday: true },
 };
 
+/** Do kdy má smysl souhrn doručit jako oznámení (minuty od půlnoci, pražský čas) */
+const PUSH_DEADLINE = { morning: 7 * 60 + 20, main: 13 * 60 + 40, afternoon: 20 * 60 };
+
 /** Doba cesty autobusem domů (odjezd 17:15 -> doma 18:00) */
 const BUS_RIDE_MIN = 45;
 
@@ -267,18 +270,50 @@ function buildDayItems({ cal, school }, withDeparture = true) {
   }
 
   // Odjezd domů (jen hlavní souhrn)
-  if (type === 'main' && app && withDeparture) {
-    const dep = app.computeDepartureHome(today, cal, timetable[today].changes);
-    if (dep) {
-      const from = `${app.PLACE_LABEL[dep.last.place]} do ${dep.last.end}, na zastávce ${dep.readyAt}`;
-      items.push(dep.bus
-        ? { level: 'info', kind: 'departure', time: dep.bus, text: `🚌 Odjezd domů (${from})`, sort: toMin(dep.bus) }
-        : { level: 'info', kind: 'departure', time: dep.readyAt, text: `🚌 Domů už žádný autobus nejede (${from})`, sort: toMin(dep.readyAt) });
-      console.log(`Odjezd domů: ${dep.bus || 'žádný spoj'} (${from})`);
-    }
+  if (type === 'main' && withDeparture) {
+    const dep = departureItem(cal);
+    if (dep) items.push(dep);
   }
 
   return type === 'morning' ? items.filter(i => i.level !== 'green') : items;
+}
+
+/** Položka „Odjezd domů“ podle dnešního kalendáře a aktuálních změn v rozvrhu */
+function departureItem(cal) {
+  if (!app) return null;
+  const dep = app.computeDepartureHome(today, cal, timetable[today].changes);
+  if (!dep) return null;
+  const from = `${app.PLACE_LABEL[dep.last.place]} do ${dep.last.end}, na zastávce ${dep.readyAt}`;
+  console.log(`Odjezd domů: ${dep.bus || 'žádný spoj'} (${from})`);
+  return dep.bus
+    ? { level: 'info', kind: 'departure', time: dep.bus, text: `🚌 Odjezd domů (${from})`, sort: toMin(dep.bus) }
+    : { level: 'info', kind: 'departure', time: dep.readyAt, text: `🚌 Domů už žádný autobus nejede (${from})`, sort: toMin(dep.readyAt) };
+}
+
+/**
+ * Odpolední běh průběžně stahuje změny v rozvrhu – když se kvůli nim změní odjezd domů
+ * (např. odpadla poslední hodina a pak se na ni něco přesunulo), opraví se v dnešním
+ * hlavním souhrnu. Bez oznámení. Jen s živými změnami z Bakalářů.
+ */
+async function refreshMainDeparture(userId, cal) {
+  if (!suplovani || !app) return;
+  const ref = db.collection('daily_summaries').doc(`${userId}_${today}_main`);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const items = snap.data().items || [];
+  const old = items.find(i => i.kind === 'departure');
+  const fresh = departureItem(cal);
+  if ((old?.time || '') === (fresh?.time || '') && (old?.text || '') === (fresh?.text || '')) return;
+  const rest = items.filter(i => i.kind !== 'departure');
+  let next = rest;
+  if (fresh) {
+    const { sort, ...clean } = fresh;
+    // zařadit chronologicky podle času (hlavní souhrn je řazený podle času)
+    const idx = rest.findIndex(i => i.time && toMin(i.time.slice(0, 5)) > sort);
+    next = idx === -1 ? [...rest, clean] : [...rest.slice(0, idx), clean, ...rest.slice(idx)];
+  }
+  await ref.update({ items: next, departureUpdatedAt: new Date().toISOString() });
+  console.log(`${userId}: odjezd v hlavním souhrnu změněn ${old?.time || '–'} -> ${fresh?.time || '–'}`);
 }
 
 /** Nezapsané doučování (firma): uložený stav, nebo hodina už skončila a stav je pořád před hodinou */
@@ -354,6 +389,9 @@ for (const userId of users) {
   let title;
   if (type === 'afternoon') {
     const todayData = dataFor(userId, today);
+    if (!membersMode && hasSchool(userId)) {
+      await refreshMainDeparture(userId, todayData.cal).catch(err => console.warn('Oprava odjezdu selhala:', err?.message || err));
+    }
     if (!force && !membersMode) {
       const arrival = hasSchool(userId) ? arrivalHome(todayData.cal) : cfg.from;
       if (nowMin < arrival) {
@@ -382,13 +420,26 @@ for (const userId of users) {
   const empty = type === 'morning' ? 'Dnes nic, co by hořelo 🙂'
     : type === 'main' ? 'Dnes nemáš nic v plánu 🙂'
     : 'Na zítra nic nachystávat nemusíš 🙂';
+  // Oznámení se doručí, jakmile bude zařízení online – nejpozději do termínu (ranní 7:20,
+  // hlavní 13:40, odpolední 20:00; člen s pozdějším vlastním časem má hodinu). Po termínu se
+  // souhrn jen uloží do appky.
+  let deadline = PUSH_DEADLINE[type];
+  if (membersMode) {
+    const t = profiles.get(userId)?.summarySettings?.[type]?.time;
+    if (t) deadline = Math.max(deadline, toMin(t) + 60);
+  }
+  const ttlSec = (deadline - nowMin) * 60;
+  if (ttlSec <= 0 && !force) {
+    console.log(`${docId}: ${items.length} položek, po termínu oznámení (${fromMin(deadline)}) – jen uloženo.`);
+    continue;
+  }
   const sent = await sendToUser(userId, {
     title,
     body: lines.length ? lines.join('\n') : empty,
     url: '/?view=souhrny',
     tag: `summary-${type}-${today}`,
-  });
-  console.log(`${docId}: ${items.length} položek, oznámení na ${sent} zařízení.`);
+  }, { ttl: Math.max(ttlSec, 300) });
+  console.log(`${docId}: ${items.length} položek, oznámení na ${sent} zařízení (platí do ${fromMin(deadline)}).`);
 }
 console.log(`Hotovo: ${created} souhrnů (${cfg.label}).`);
 
