@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Newspaper, BellRing } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { FeedbackInbox, FeedbackSender } from './FamilyFeedback';
 import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
 import {
   subscribeFamily,
@@ -120,6 +121,8 @@ export const FamilyPanel: React.FC = () => {
       </div>
 
       {isAdmin && <AddMemberForm familyId={familyId} />}
+
+      {isAdmin ? <FeedbackInbox /> : <FeedbackSender family={family} />}
     </div>
   );
 };

@@ -28,6 +28,20 @@ export interface Family {
   summariesMembers?: string[]; // členové se zapnutými souhrny dne (admin je má vždy)
 }
 
+// Zpětná vazba člena rodiny adminovi (kolekce family_feedback)
+export type FeedbackKind = 'idea' | 'bug';
+export interface FamilyFeedback {
+  id: string;
+  familyId: string;
+  adminUid: string;
+  fromUid: string;
+  fromName: string;
+  kind: FeedbackKind;
+  text: string;
+  createdAt: string;
+  done: boolean; // admin označil jako vyřešené
+}
+
 // Žádost člena o zapnutí souhrnů (kolekce summary_requests, id = uid člena) – schvaluje admin
 export interface SummaryRequest {
   uid: string;

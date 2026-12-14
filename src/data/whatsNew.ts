@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-14-zpetna-vazba',
+    date: '2026-12-14',
+    items: [
+      "V záložce Rodina můžeš poslat adminovi zpětnou vazbu – nápad na zlepšení nebo chybu k opravě.",
+    ],
+  },
+  {
     id: '2026-12-14-jen-moje',
     date: '2026-12-14',
     items: [

@@ -22,10 +22,11 @@ import {
   updateDoc,
   arrayUnion,
   arrayRemove,
-  deleteDoc
+  deleteDoc,
+  addDoc
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
+import { Family, FamilyFeedback, FamilyMemberSecret, FeedbackKind, SummaryRequest, UserProfile } from '../types';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // bez 0/O, 1/I
 const MEMBER_EMAIL_DOMAIN = 'rodina.to-doo.app';
@@ -210,4 +211,39 @@ export async function createFamilyMember(
   } finally {
     await deleteApp(secondary).catch(() => {});
   }
+}
+
+// ---------- Zpětná vazba od členů (kolekce family_feedback) ----------
+// Člen pošle nápad nebo chybu svému adminovi; admin ji vidí dole v záložce Rodina.
+
+export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKind, text: string): Promise<unknown> {
+  if (!p.familyId) return Promise.resolve();
+  const fb: Omit<FamilyFeedback, 'id'> = {
+    familyId: p.familyId,
+    adminUid,
+    fromUid: p.uid,
+    fromName: p.displayName,
+    kind,
+    text: text.trim(),
+    createdAt: new Date().toISOString(),
+    done: false
+  };
+  return addDoc(collection(db, 'family_feedback'), fb);
+}
+
+export function subscribeFeedbackForAdmin(adminUid: string, cb: (list: FamilyFeedback[]) => void) {
+  return onSnapshot(
+    query(collection(db, 'family_feedback'), where('adminUid', '==', adminUid)),
+    snap => cb(snap.docs.map(d => ({ id: d.id, ...(d.data() as Omit<FamilyFeedback, 'id'>) }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
+    err => { console.warn('Načtení zpětné vazby selhalo:', err); cb([]); }
+  );
+}
+
+export function setFeedbackDone(id: string, done: boolean): Promise<void> {
+  return updateDoc(doc(db, 'family_feedback', id), { done });
+}
+
+export function deleteFeedback(id: string): Promise<void> {
+  return deleteDoc(doc(db, 'family_feedback', id));
 }
