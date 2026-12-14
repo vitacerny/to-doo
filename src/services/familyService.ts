@@ -70,6 +70,17 @@ export async function createFamilyForAdmin(admin: UserProfile): Promise<string> 
   throw new Error('Nepodařilo se vygenerovat kód rodiny, zkuste to znovu.');
 }
 
+/** Jméno, pod kterým člověka vidí rodina (vlastní „jméno v rodině“, jinak jméno účtu) */
+export const familyNameOf = (p?: Pick<UserProfile, 'displayName' | 'familyDisplayName'> | null) =>
+  (p?.familyDisplayName || '').trim() || p?.displayName || '';
+
+/** Přepíše jméno i ve sdílené kopii rozvrhu (kalendář se přepíše sám při další synchronizaci) */
+export async function syncFamilyNameToTimetable(uid: string, name: string): Promise<void> {
+  const ref = doc(db, 'family_timetables', uid);
+  const snap = await getDoc(ref).catch(() => null);
+  if (snap?.exists()) await updateDoc(ref, { ownerName: name });
+}
+
 export function subscribeFamily(familyId: string, cb: (f: Family | null) => void) {
   return onSnapshot(
     doc(db, 'families', familyId),
@@ -124,7 +135,7 @@ export async function requestSummaries(p: UserProfile, adminUid: string): Promis
     uid: p.uid,
     familyId: p.familyId,
     adminUid,
-    displayName: p.displayName,
+    displayName: familyNameOf(p),
     createdAt: new Date().toISOString()
   };
   await setDoc(doc(db, 'summary_requests', p.uid), req);
@@ -222,7 +233,7 @@ export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKin
     familyId: p.familyId,
     adminUid,
     fromUid: p.uid,
-    fromName: p.displayName,
+    fromName: familyNameOf(p),
     kind,
     text: text.trim(),
     createdAt: new Date().toISOString(),

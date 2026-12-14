@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { 
   User,
   onAuthStateChanged, 
@@ -12,7 +12,7 @@ import { doc, setDoc, getDoc, collection, onSnapshot } from 'firebase/firestore'
 import { auth, db } from '../firebase';
 import { UserProfile, AccountType, SchoolClassRef } from '../types';
 import { applyProfileSchedule, ensureClassTimetable } from '../services/classTimetableService';
-import { createFamilyForAdmin, memberEmail } from '../services/familyService';
+import { createFamilyForAdmin, memberEmail, familyNameOf } from '../services/familyService';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -30,7 +30,7 @@ interface AuthContextType {
   /** Osobní účet založí rodinu a stane se jejím adminem (škola i všechna data zůstávají) */
   createFamily: () => Promise<void>;
   /** Uloží drobné údaje vlastního profilu (např. že člen viděl průvodce / novinky) */
-  updateMyProfile: (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen'>) => Promise<void>;
+  updateMyProfile: (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen' | 'familyDisplayName'>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -38,7 +38,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [rawUsersList, setUsersList] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Aktivní rozvrh podle profilu (původní účet = 8.A, nový osobní = zvolená třída)
@@ -180,17 +180,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUserProfile({ ...userProfile, schoolClass, schoolGroups: groups });
   };
 
-  const updateMyProfile = async (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen'>) => {
+  const updateMyProfile = async (data: Pick<Partial<UserProfile>, 'introSeen' | 'whatsNewSeen' | 'summarySettings' | 'giftsIntroSeen' | 'familyDisplayName'>) => {
     if (!currentUser || !userProfile) return;
     setUserProfile({ ...userProfile, ...data });
     await setDoc(doc(db, 'users', currentUser.uid), { uid: currentUser.uid, ...data }, { merge: true });
   };
 
+  // Lidé ze stejné rodiny se zobrazují pod svým jménem v rodině (např. domácí forma jména)
+  const familyAwareUsers = useMemo(() => rawUsersList.map(u =>
+    userProfile?.familyId && u.familyId === userProfile.familyId && u.uid !== userProfile.uid
+      ? { ...u, displayName: familyNameOf(u) }
+      : u
+  ), [rawUsersList, userProfile?.familyId, userProfile?.uid]);
+
   return (
     <AuthContext.Provider value={{
       currentUser,
       userProfile,
-      usersList,
+      usersList: familyAwareUsers,
       loading,
       login,
       register,

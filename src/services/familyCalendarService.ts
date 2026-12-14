@@ -8,6 +8,7 @@
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { CalendarEvent, FamilyCalendarEntry, UserProfile } from '../types';
+import { familyNameOf } from './familyService';
 
 const COLLECTION = 'family_calendar';
 const KEEP_PAST_DAYS = 60; // starší události se do rodiny nezrcadlí
@@ -32,7 +33,7 @@ export function toFamilyEntry(ev: CalendarEvent, profile: UserProfile): FamilyCa
   const base = {
     familyId: profile.familyId,
     ownerUid: profile.uid,
-    ownerName: profile.displayName,
+    ownerName: familyNameOf(profile),
     eventId: ev.id,
     date: ev.date,
     ...(ev.startTime ? { startTime: ev.startTime } : {}),

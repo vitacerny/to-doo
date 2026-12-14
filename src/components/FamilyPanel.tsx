@@ -11,6 +11,8 @@ import {
   renameFamily,
   setMemberGifts,
   setMemberSummaries,
+  familyNameOf,
+  syncFamilyNameToTimetable,
   subscribeSummaryRequests,
   usernameSlug
 } from '../services/familyService';
@@ -55,7 +57,7 @@ export const FamilyPanel: React.FC = () => {
     // admin nahoře, pak podle jména
     return list.sort((a, b) =>
       (a.familyRole === 'admin' ? 0 : 1) - (b.familyRole === 'admin' ? 0 : 1) ||
-      (a.displayName || '').localeCompare(b.displayName || '', 'cs'));
+      familyNameOf(a).localeCompare(familyNameOf(b), 'cs'));
   }, [profiles]);
   const secretByUid = useMemo(() => new Map(secrets.map(s => [s.uid, s])), [secrets]);
 
@@ -212,6 +214,21 @@ const MemberRow: React.FC<{
 }> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Admin: jméno, pod kterým ho vidí rodina (v účtu zůstává původní)
+  const { updateMyProfile } = useAuth();
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const saveFamilyName = async () => {
+    const name = nameDraft.trim();
+    const value = name && name !== member.displayName ? name : '';
+    try {
+      await updateMyProfile({ familyDisplayName: value });
+      await syncFamilyNameToTimetable(member.uid, value || member.displayName);
+      setRenaming(false);
+    } catch (err) {
+      alert('Přejmenování se nepodařilo: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  };
 
   // Text s přihlašovacími údaji k poslání (např. na WhatsApp)
   const copyLogin = async () => {
@@ -234,11 +251,37 @@ const MemberRow: React.FC<{
   return (
     <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
       <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold uppercase shrink-0">
-        {(member.displayName || '?')[0]}
+        {(familyNameOf(member) || '?')[0]}
       </div>
       <div className="min-w-0 flex-1">
+        {renaming ? (
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={e => { e.preventDefault(); saveFamilyName(); }}
+          >
+            <input
+              autoFocus
+              value={nameDraft}
+              onChange={e => setNameDraft(e.target.value)}
+              placeholder={member.displayName}
+              maxLength={40}
+              className="px-2 py-1 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 w-40"
+            />
+            <button type="submit" className="p-1 text-emerald-600 hover:bg-emerald-50 rounded cursor-pointer" title="Uložit"><Check className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setRenaming(false)} className="p-1 text-slate-400 hover:bg-slate-100 rounded cursor-pointer" title="Zrušit"><X className="w-4 h-4" /></button>
+          </form>
+        ) : (
         <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-          {member.displayName}
+          {familyNameOf(member)}
+          {isMe && member.familyRole === 'admin' && (
+            <button
+              onClick={() => { setNameDraft(familyNameOf(member)); setRenaming(true); }}
+              className="p-0.5 text-slate-400 hover:text-indigo-600 cursor-pointer"
+              title="Změnit jméno, pod kterým tě vidí rodina"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          )}
           {member.familyRole === 'admin' && (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 rounded-full">
               <Crown className="w-3 h-3" /> admin
@@ -246,6 +289,10 @@ const MemberRow: React.FC<{
           )}
           {isMe && <span className="text-[10px] font-semibold text-slate-400">(vy)</span>}
         </div>
+        )}
+        {isMe && member.familyRole === 'admin' && member.familyDisplayName && member.familyDisplayName !== member.displayName && (
+          <div className="text-xs text-slate-500">rodina tě vidí takhle, v účtu jsi „{member.displayName}“</div>
+        )}
         {member.username && <div className="text-xs text-slate-500">jméno pro přihlášení: <span className="font-mono">{member.username}</span></div>}
       </div>
       {onToggleGifts && (

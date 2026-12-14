@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCw, AlertCircle, Trash2, GraduationCap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FamilyTimetable, UserProfile } from '../types';
-import { subscribeFamilyProfiles } from '../services/familyService';
+import { subscribeFamilyProfiles, familyNameOf } from '../services/familyService';
 import {
   subscribeFamilyTimetables,
   saveFamilyTimetable,
@@ -59,10 +59,16 @@ export const FamilySchool: React.FC = () => {
     return () => window.removeEventListener(TIMETABLE_CHANGED_EVENT, onChange);
   }, []);
 
+  // Jméno vždy podle aktuálního profilu (jméno v rodině), uložené jméno jen jako záloha
+  const nameOf = (uid: string, fallback: string) => {
+    const p = profiles.find(x => x.uid === uid);
+    return p ? familyNameOf(p) : fallback;
+  };
   const sorted = useMemo(
     () => [...(timetables || [])].sort((a, b) =>
-      (a.ownerUid === me ? 0 : 1) - (b.ownerUid === me ? 0 : 1) || a.ownerName.localeCompare(b.ownerName, 'cs')),
-    [timetables, me]
+      (a.ownerUid === me ? 0 : 1) - (b.ownerUid === me ? 0 : 1) || nameOf(a.ownerUid, a.ownerName).localeCompare(nameOf(b.ownerUid, b.ownerName), 'cs')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timetables, me, profiles]
   );
   const selected = sorted.find(t => t.ownerUid === selectedUid) || sorted[0];
 
@@ -101,7 +107,7 @@ export const FamilySchool: React.FC = () => {
                 onClick={() => setEditing({ owner: p })}
                 className="px-3 py-2 rounded-lg border border-slate-300 hover:border-indigo-500 hover:bg-indigo-50 text-sm font-bold text-slate-700 cursor-pointer"
               >
-                {p.displayName}{p.uid === me ? ' (já)' : ''}
+                {familyNameOf(p)}{p.uid === me ? ' (já)' : ''}
               </button>
             ))}
           </div>
@@ -119,7 +125,7 @@ export const FamilySchool: React.FC = () => {
     const { owner, existing } = editing;
     return (
       <ClassPicker
-        title={`Rozvrh – ${owner.displayName}`}
+        title={`Rozvrh – ${familyNameOf(owner)}`}
         initialClassId={existing?.classId ?? ''}
         initialGroups={existing?.groups ?? []}
         onCancel={() => setEditing(null)}
@@ -144,7 +150,7 @@ export const FamilySchool: React.FC = () => {
               : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
           }`}
         >
-          {t.ownerUid === me ? 'Já' : t.ownerName} · {t.className}
+          {t.ownerUid === me ? 'Já' : nameOf(t.ownerUid, t.ownerName)} · {t.className}
         </button>
       ))}
       {candidates.length > 0 && (
@@ -160,7 +166,7 @@ export const FamilySchool: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            if (confirm(`Smazat rozvrh – ${selected.ownerName}?`)) {
+            if (confirm(`Smazat rozvrh – ${nameOf(selected.ownerUid, selected.ownerName)}?`)) {
               deleteFamilyTimetable(selected.ownerUid).catch(err => alert('Smazání se nepodařilo: ' + err));
             }
           }}
@@ -223,7 +229,7 @@ export const FamilySchool: React.FC = () => {
         <SchoolTimetableView
           key={`${selected.ownerUid}-${selected.updatedAt}-${version}`}
           readOnly={selected.ownerUid !== me}
-          ownerLabel={selected.ownerUid === me ? undefined : selected.ownerName}
+          ownerLabel={selected.ownerUid === me ? undefined : nameOf(selected.ownerUid, selected.ownerName)}
           onChangeClass={canEdit && owner ? () => setEditing({ owner, existing: selected }) : undefined}
         />
       )}

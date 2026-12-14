@@ -6,6 +6,7 @@ import { db } from '../firebase';
 import { FamilyTimetable, SchoolClassRef, UserProfile } from '../types';
 import { resetActiveSchedule, setActiveSchedule, getActiveCacheId } from '../data/schoolTimetable';
 import { buildTimetable, cacheIdFor, fetchClassTimetable, getCachedRaw, scheduleOptionsFor, usesBuiltInTimetable } from './classTimetableService';
+import { familyNameOf } from './familyService';
 
 const COLLECTION = 'family_timetables';
 
@@ -26,7 +27,7 @@ export async function saveFamilyTimetable(
 ): Promise<void> {
   const t: FamilyTimetable = {
     ownerUid: owner.uid,
-    ownerName: owner.displayName,
+    ownerName: familyNameOf(owner),
     familyId,
     classId: cls.id,
     className: cls.name,
@@ -47,7 +48,7 @@ export async function ensureBuiltInTimetable(profile: UserProfile, existing: Fam
   if (existing.some(t => t.ownerUid === profile.uid)) return;
   const t: FamilyTimetable = {
     ownerUid: profile.uid,
-    ownerName: profile.displayName,
+    ownerName: familyNameOf(profile),
     familyId: profile.familyId,
     builtIn: true,
     className: '8.A',
