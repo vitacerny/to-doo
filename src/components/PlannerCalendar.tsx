@@ -646,6 +646,30 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [officeCheck, setOfficeCheck] = useState<{ when: string; resume: () => void } | null>(null);
   const [officeChecked, setOfficeChecked] = useState(false);
   const officeConfirmedRef = useRef(false);
+  // Uvolněné časy v kanclu: zrušená / smazaná / přesunutá hodina doučování v kanclu.
+  // Náhrada ve stejném čase kancl nepotřebuje znovu ověřovat (byl rezervovaný pro mě).
+  const freedKey = `freed_office_slots_${currentUser?.uid || ''}`;
+  type FreedSlot = { date: string; start: number; end: number };
+  const toMinutesOf = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const readFreed = (): FreedSlot[] => {
+    try { return JSON.parse(localStorage.getItem(freedKey) || '[]'); } catch { return []; }
+  };
+  const recordFreedOffice = (ev?: CalendarEvent | null) => {
+    if (!ev || ev.category !== 'tutoring' || ev.tutoring?.place !== 'office' || !ev.startTime) return;
+    const start = toMinutesOf(ev.startTime);
+    const end = ev.endTime ? toMinutesOf(ev.endTime) : start + 60;
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const list = readFreed().filter(f => f.date >= today);
+    list.push({ date: ev.date, start, end });
+    try { localStorage.setItem(freedKey, JSON.stringify(list)); } catch { /* nic */ }
+  };
+  const isFreedOfficeSlot = (date: string, sTime?: string, eTime?: string) => {
+    if (!sTime) return false;
+    const s = toMinutesOf(sTime);
+    const e = eTime ? toMinutesOf(eTime) : s + 60;
+    return readFreed().some(f => f.date === date && s >= f.start && e <= f.end);
+  };
+
   const askOfficeCheck = (when: string, resume: () => void) => {
     setOfficeChecked(false);
     setOfficeCheck({ when, resume });
@@ -667,7 +691,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     if (category === 'tutoring' && tutoringPlace === 'office' && !officeConfirmed) {
       const placeChanged = !editingEvent || editingEvent.tutoring?.place !== 'office';
       const whenChanged = !!editingEvent && (eventDate !== editingEvent.date || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || ''));
-      if (placeChanged || whenChanged) {
+      const freed = (editingEvent || !isRecurring) && isFreedOfficeSlot(eventDate, startTime, endTime);
+      if ((placeChanged || whenChanged) && !freed) {
         const when = !editingEvent && isRecurring
           ? `všechny termíny opakování (${startTime}${endTime ? '–' + endTime : ''})`
           : `${format(new Date(eventDate + 'T12:00:00'), 'EEEE d. M.', { locale: cs })}${startTime ? `, ${startTime}${endTime ? '–' + endTime : ''}` : ''}`;
@@ -748,6 +773,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           targetPreparationNote: targetPreparationNote.trim() || undefined
         } : undefined;
 
+        if (editingEvent.tutoring?.place === 'office' && (tutoringPlace !== 'office' || eventDate !== editingEvent.date
+          || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || ''))) {
+          recordFreedOffice(editingEvent);
+        }
         await updateCalendarEvent(editingEvent.id, {
           title: category === 'tutoring' ? `Doučování ${finalSubject} (${studentColor.trim()})` : title.trim(),
           description: description.trim(),
@@ -1189,6 +1218,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const handleCancelWithoutCompensation = async (ev: CalendarEvent) => {
     if (!currentUser) return;
     try {
+      recordFreedOffice(ev);
       await deleteCalendarEvent(ev.id);
       if (ev.recurringSeriesId || ev.category === 'tutoring') {
         await rebalanceTutoringSeries({
@@ -1223,6 +1253,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       });
 
       // Smažeme zrušenou lekci z kalendáře a přebalancujeme
+      recordFreedOffice(ev);
       await deleteCalendarEvent(ev.id);
       if (ev.recurringSeriesId || ev.category === 'tutoring') {
         await rebalanceTutoringSeries({
@@ -1263,7 +1294,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     }
 
     // Upozornění před uložením jakékoliv náhradní hodiny v kanclu
-    if (finalPlace === 'office' && !officeConfirmed) {
+    if (finalPlace === 'office' && !officeConfirmed && !isFreedOfficeSlot(targetDate, sTime, eTime)) {
       askOfficeCheck(
         `${format(new Date(targetDate + 'T12:00:00'), 'EEEE d. M.', { locale: cs })}, ${sTime}–${eTime}`,
         () => handleScheduleCompensation(ev, targetDate, sTime, eTime, chosenPlace, compIdToRemove, true)
@@ -1276,6 +1307,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
       // Pokud byla lekce v kalendáři a teprve ji rušíme, smažeme původní
       if (events.some(e => e.id === ev.id)) {
+        recordFreedOffice(ev);
         await deleteCalendarEvent(ev.id);
       }
 
@@ -1330,6 +1362,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     if (!window.confirm('Opravdu chcete smazat tuto událost?')) return;
     try {
       const evToDelete = events.find(e => e.id === id);
+      recordFreedOffice(evToDelete);
       await deleteCalendarEvent(id);
       
       // Kaskádové přeorganizování zbylých lekcí v sérii / studenta
