@@ -209,8 +209,29 @@ export interface CalendarEvent {
   // Viditelnost v rodině: 'family' (výchozí, i u starších událostí) / 'private' = jen pro mě.
   // Doučování vidí rodina vždy, ale jen jako obsazený čas a místo.
   visibility?: EventVisibility;
+  // Koho z rodiny se akce týká (uid). Chybí = jen autora (starší události, doučování, „Nemůžu“).
+  participants?: string[];
   // jen lokálně: událost jiného člena rodiny (jen ke čtení)
   familyOwnerName?: string;
+}
+
+// Upozornění pro člena rodiny, kterého někdo označil u akce (kolekce family_notices).
+// V appce se ukáže při nejbližším otevření, push pošle serverový běh (pushed).
+export interface FamilyNotice {
+  id: string;
+  familyId: string;
+  toUid: string;
+  fromUid: string;
+  fromName: string;
+  title: string;
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  recurring?: boolean;
+  changed?: boolean; // přidán k už existující akci
+  createdAt: string;
+  seen: boolean;
+  pushed: boolean;
 }
 
 export type EventVisibility = 'family' | 'private';
@@ -232,6 +253,8 @@ export interface FamilyCalendarEntry {
   category?: EventCategory;
   isDone?: boolean;
   place?: TutoringPlace; // jen u 'busy' (doučování)
+  participants?: string[]; // koho se akce týká
+  visibility?: EventVisibility; // 'private' = uvidí jen označení
 }
 
 export type SchoolEventItemType = 'exam' | 'oral_exam' | 'homework'; // písemka | zkoušení | domácí úkol

@@ -44,6 +44,7 @@ import {
   Repeat,
   Users,
   Lock,
+  Check,
   CheckSquare,
   GraduationCap,
   MapPin,
@@ -60,6 +61,7 @@ import { getActiveCacheId, TIMETABLE_CHANGED_EVENT } from '../data/schoolTimetab
 import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
+import { sendEventNotices } from '../services/familyNoticeService';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -200,7 +202,7 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
 };
 
 export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects, familyEvents = [] }) => {
-  const { currentUser, userProfile } = useAuth();
+  const { currentUser, userProfile, usersList } = useAuth();
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
   // Rozvrh je k dispozici: původní účet (8.A), nebo už načtený rozvrh zvolené třídy
@@ -210,7 +212,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // Podzáložky v sekci Kalendář: 'school' (1. škola) a 'planner' (2. osobní plánovač & doučování)
   // 'summaries' (3. souhrny) – otevře se i z oznámení přes odkaz ?view=souhrny
   const [plannerSubTab, setPlannerSubTab] = useState<'school' | 'planner' | 'summaries'>(() =>
-    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries' : showSchoolTab ? 'school' : 'planner'
+    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'summaries'
+      : new URLSearchParams(window.location.search).get('view') === 'kalendar' ? 'planner'
+      : showSchoolTab ? 'school' : 'planner'
   );
   useEffect(() => {
     if (!showSchoolTab && plannerSubTab === 'school') setPlannerSubTab('planner');
@@ -266,6 +270,17 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [category, setCategory] = useState<EventCategory>('tutoring');
   // viditelnost v rodině (u doučování se nenastavuje – rodina vidí jen čas a místo)
   const [visibility, setVisibility] = useState<EventVisibility>('family');
+  // Koho z rodiny se akce týká (autor je předvolený, může se odebrat)
+  const [participants, setParticipants] = useState<string[]>([]);
+  const familyMembers = useMemo(() => {
+    if (!userProfile?.familyId) return [];
+    return usersList
+      .filter(u => u.familyId === userProfile.familyId)
+      .sort((a, b) => (a.uid === userProfile.uid ? -1 : b.uid === userProfile.uid ? 1 : (a.displayName || '').localeCompare(b.displayName || '', 'cs')));
+  }, [usersList, userProfile?.familyId, userProfile?.uid]);
+  const memberName = (uid: string) => familyMembers.find(m => m.uid === uid)?.displayName || 'člen rodiny';
+  // Týká se akce přihlášeného? (bez seznamu = jen autora)
+  const concernsMe = (ev: CalendarEvent) => !ev.participants || ev.participants.includes(currentUser?.uid || '');
   // detail události jiného člena rodiny (jen ke čtení)
   const [viewingFamilyEvent, setViewingFamilyEvent] = useState<CalendarEvent | null>(null);
   // „Zobrazit jen moje“ – skryje události ostatních členů rodiny (pamatuje si to zařízení)
@@ -453,6 +468,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setColor('indigo');
     setCategory('tutoring');
     setVisibility('family');
+    setParticipants(currentUser ? [currentUser.uid] : []);
     setStudentColor(''); // Žádný předem připravený student
     setTutoringType('company');
     setTutoringPlace('library');
@@ -496,6 +512,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setColor(ev.color || 'rose');
     setCategory(ev.category || 'event');
     setVisibility(ev.visibility || 'family');
+    setParticipants(ev.participants || [ev.userId]);
     setIsRecurring(false); // Edit single
     setCollisionWarning(null);
 
@@ -588,6 +605,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     const newEnd = eTime ? toMin(eTime) : newStart + 60;
     return events.find(ev => {
       if (ev.date !== d || !ev.startTime || ev.id === editingEvent?.id || ev.category === 'unavailable') return false;
+      if (!concernsMe(ev)) return false; // akce zadaná jen pro ostatní
       const evStart = toMin(ev.startTime);
       const evEnd = ev.endTime ? toMin(ev.endTime) : evStart + 60;
       return Math.max(newStart, evStart) < Math.min(newEnd, evEnd);
@@ -685,6 +703,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       return;
     }
 
+    // Koho se akce týká (jen v rodině a jen u běžných akcí – doučování a „Nemůžu“ jsou vždy autora)
+    const withParticipants = !!userProfile?.familyId && category !== 'tutoring' && category !== 'unavailable';
+    const pp = withParticipants ? participants : undefined;
+    if (pp && pp.length === 0) {
+      alert('Vyber aspoň jednoho člena rodiny, kterého se akce týká.');
+      return;
+    }
+    const forMe = !pp || pp.includes(currentUser.uid);
+
     // Doučování v kanclu (nové, přesunuté do kanclu nebo v kanclu na jiný čas): nejdřív ověřit volno
     const officeConfirmed = officeConfirmedRef.current;
     officeConfirmedRef.current = false;
@@ -721,7 +748,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     // (u úpravy jen při změně data/času, aby šly upravit starší překrývající se události)
     const timeChanged = !editingEvent
       || eventDate !== editingEvent.date || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || '');
-    if (category !== 'unavailable' && (editingEvent || !isRecurring) && timeChanged) {
+    if (category !== 'unavailable' && forMe && (editingEvent || !isRecurring) && timeChanged) {
       const clash = findOwnOverlap(eventDate, startTime, endTime);
       if (clash) {
         alert(`V tomto čase už máte „${clash.title}“ (${clash.startTime}${clash.endTime ? '–' + clash.endTime : ''}). Vaše události se nesmí překrývat – zvolte jiný čas.`);
@@ -786,8 +813,20 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           color: finalColor,
           category,
           tutoring: tutoringPayload,
-          visibility: category === 'tutoring' ? undefined : visibility
+          visibility: category === 'tutoring' ? undefined : visibility,
+          participants: pp
         });
+
+        // Nově označeným členům upozornění
+        if (pp && userProfile) {
+          const before = editingEvent.participants || [editingEvent.userId];
+          const added = pp.filter(u => !before.includes(u));
+          if (added.length) {
+            sendEventNotices(userProfile, added, {
+              title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined, changed: true
+            }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
+          }
+        }
 
         // Kaskádové přeorganizování navazujících lekcí, pokud šlo o doučování nebo sérii
         if (currentUser) {
@@ -925,8 +964,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             tutoring: tutoringPayload,
             recurringSeriesId: seriesId,
             isDone: false,
-            ...(category !== 'tutoring' ? { visibility } : {})
+            ...(category !== 'tutoring' ? { visibility } : {}),
+            ...(pp ? { participants: pp } : {})
           });
+        }
+
+        if (pp && userProfile && occurrences.length) {
+          const first = occurrences[0];
+          sendEventNotices(userProfile, pp, {
+            title: title.trim(), date: first.date, startTime: first.sTime || undefined, endTime: first.eTime || undefined, recurring: occurrences.length > 1
+          }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
         }
 
         if (category === 'unavailable') {
@@ -974,8 +1021,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           tutoring: tutoringPayload,
           recurringSeriesId: matchedSeriesId,
           isDone: false,
-          ...(category !== 'tutoring' ? { visibility } : {})
+          ...(category !== 'tutoring' ? { visibility } : {}),
+          ...(pp ? { participants: pp } : {})
         });
+
+        if (pp && userProfile) {
+          sendEventNotices(userProfile, pp, {
+            title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined
+          }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
+        }
 
         // Pokud jsme přidali jednorázové doučování pro studenta se střídáním, přeorganizujeme celou sérii
         if (category === 'tutoring' && studentColor.trim()) {
@@ -1483,7 +1537,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
-    [...events, ...(onlyMine ? [] : familyEvents)].forEach((ev) => {
+    // „Jen moje“ = co se mě týká: vlastní akce (kromě zadaných jen pro ostatní) + akce, kam mě někdo označil
+    const mineFamily = familyEvents.filter(ev => ev.participants?.includes(currentUser?.uid || ''));
+    [...(onlyMine ? events.filter(concernsMe) : events), ...(onlyMine ? mineFamily : familyEvents)].forEach((ev) => {
       const arr = map.get(ev.date) || [];
       arr.push(ev);
       map.set(ev.date, arr);
@@ -1497,7 +1553,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       });
     });
     return map;
-  }, [events, familyEvents, onlyMine]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, familyEvents, onlyMine, currentUser?.uid]);
 
   const tasksByDate = useMemo(() => {
     const map = new Map<string, { task: Task; project?: Project }[]>();
@@ -2477,6 +2534,12 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               <div>{format(new Date(viewingFamilyEvent.date + 'T12:00:00'), 'EEEE d. M. yyyy', { locale: cs })}</div>
               <div>{viewingFamilyEvent.startTime ? `${viewingFamilyEvent.startTime}${viewingFamilyEvent.endTime ? ' – ' + viewingFamilyEvent.endTime : ''}` : 'Celý den'}</div>
               {viewingFamilyEvent.description && <p className="whitespace-pre-wrap">{viewingFamilyEvent.description}</p>}
+              {viewingFamilyEvent.participants && (
+                <div className="text-xs">
+                  <span className="font-bold text-slate-700">Týká se:</span>{' '}
+                  {viewingFamilyEvent.participants.map(u => (u === currentUser?.uid ? 'tebe' : memberName(u))).join(', ')}
+                </div>
+              )}
             </div>
             <p className="text-[11px] text-slate-400">Událost jiného člena rodiny – upravit ji může jen on.</p>
           </div>
@@ -3717,7 +3780,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     <div className="grid grid-cols-2 gap-1.5">
                       {([
                         { key: 'family', label: 'Pro všechny', icon: <Users className="w-3.5 h-3.5" /> },
-                        { key: 'private', label: 'Jen pro mě', icon: <Lock className="w-3.5 h-3.5" /> },
+                        { key: 'private', label: category !== 'unavailable' && participants.some(u => u !== currentUser?.uid) ? 'Jen pro označené' : 'Jen pro mě', icon: <Lock className="w-3.5 h-3.5" /> },
                       ] as const).map(opt => (
                         <button
                           key={opt.key}
@@ -3735,6 +3798,37 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     </div>
                   </div>
                 )
+              )}
+
+              {/* KOHO SE AKCE TÝKÁ (v rodině; označení dostanou upozornění) */}
+              {userProfile?.familyId && category !== 'tutoring' && category !== 'unavailable' && familyMembers.length > 1 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Koho se akce týká</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {familyMembers.map(m => {
+                      const on = participants.includes(m.uid);
+                      const isMe = m.uid === currentUser?.uid;
+                      return (
+                        <button
+                          key={m.uid}
+                          type="button"
+                          onClick={() => setParticipants(prev => on ? prev.filter(u => u !== m.uid) : [...prev, m.uid])}
+                          className={`flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer ${
+                            on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600 hover:border-slate-300 bg-white'
+                          }`}
+                        >
+                          {on && <Check className="w-3 h-3" />}
+                          {isMe ? 'Já' : m.displayName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {participants.some(u => u !== currentUser?.uid) && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {editingEvent ? 'Nově označeným' : 'Označeným'} členům přijde upozornění (push, nebo při dalším otevření appky).
+                    </p>
+                  )}
+                </div>
               )}
 
               {/* OPAKOVÁNÍ PRO BĚŽNÉ UDÁLOSTI (pokud není doučování) */}

@@ -5,7 +5,8 @@ import { Dashboard } from './components/Dashboard';
 import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
-import { MemberIntro } from './components/MemberIntro';
+import { MemberIntro, PLANNER_SUBTAB_EVENT } from './components/MemberIntro';
+import { FamilyNotices } from './components/FamilyNotices';
 import { RotationPrompt } from './components/RotationPrompt';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries } from './services/familyService';
@@ -39,7 +40,7 @@ export const App: React.FC = () => {
   const tabCount = 2 + (hasGifts ? 1 : 0) + (isFamily ? 1 : 0);
   const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
-    new URLSearchParams(window.location.search).get('view') === 'souhrny' ? 'planner' : 'projects'
+    ['souhrny', 'kalendar'].includes(new URLSearchParams(window.location.search).get('view') || '') ? 'planner' : 'projects'
   );
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -132,7 +133,10 @@ export const App: React.FC = () => {
   }, [userProfile?.familyId]);
 
   const familyEvents = useMemo(
-    () => (familyCalendar || []).filter(d => d.ownerUid !== currentUser?.uid).map(familyDocToEvent),
+    () => (familyCalendar || [])
+      .filter(d => d.ownerUid !== currentUser?.uid
+        && (d.visibility !== 'private' || !!(currentUser && d.participants?.includes(currentUser.uid))))
+      .map(familyDocToEvent),
     [familyCalendar, currentUser?.uid]
   );
 
@@ -438,6 +442,7 @@ export const App: React.FC = () => {
 
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
+      <FamilyNotices onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }} />
       <MemberIntro hasGifts={hasGifts} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">

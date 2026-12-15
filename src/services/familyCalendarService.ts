@@ -2,7 +2,7 @@
 // co má rodina vidět:
 //   - události s viditelností „pro všechny“ (i starší bez nastavení) celé,
 //   - doučování vždy, ale jen jako obsazený čas a místo (bez žáka, předmětu a poznámek),
-//   - události „jen pro mě“ vůbec.
+//   - události „jen pro mě“ vůbec (kromě označených členů, kterých se týkají – ti je vidí).
 // Ostatní členové čtou jen tuto kolekci, k vlastnímu kalendáři ostatních se nedostanou.
 
 import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
@@ -42,10 +42,14 @@ export function toFamilyEntry(ev: CalendarEvent, profile: UserProfile): FamilyCa
   if (isTutoring(ev)) {
     return { ...base, kind: 'busy', ...(ev.tutoring?.place ? { place: ev.tutoring.place } : {}) };
   }
-  if (ev.visibility === 'private') return null;
+  // „Jen pro mě“: rodina nevidí nic – kromě označených členů, kterých se akce týká
+  const others = (ev.participants || []).filter(u => u !== profile.uid);
+  if (ev.visibility === 'private' && others.length === 0) return null;
   return {
     ...base,
     kind: 'event',
+    ...(ev.participants?.length ? { participants: ev.participants } : {}),
+    ...(ev.visibility === 'private' ? { visibility: 'private' as const } : {}),
     title: ev.title,
     ...(ev.description ? { description: ev.description } : {}),
     color: ev.color,
@@ -120,6 +124,7 @@ export function familyDocToEvent(d: FamilyCalendarDoc): CalendarEvent {
     category: busy ? 'event' : (d.category || 'event'),
     isDone: busy ? false : d.isDone,
     createdAt: '',
+    ...(d.participants ? { participants: d.participants } : {}),
     familyOwnerName: d.ownerName
   };
 }

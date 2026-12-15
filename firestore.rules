@@ -148,6 +148,23 @@ service cloud.firestore {
       allow delete: if signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid);
     }
 
+    // ---------- Upozornění na akce, u kterých někdo člena označil ----------
+    // Zapisuje autor akce (jen členům své rodiny), čte a odškrtává (seen) adresát. Push posílá server.
+    match /family_notices/{id} {
+      allow read: if signedIn()
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.familyId == myFamilyId()
+        && request.resource.data.seen == false
+        && request.resource.data.pushed == false
+        && get(/databases/$(database)/documents/users/$(request.resource.data.toUid)).data.get('familyId', null) == request.resource.data.familyId;
+      allow update: if signedIn()
+        && resource.data.toUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']);
+      allow delete: if signedIn() && resource.data.toUid == request.auth.uid;
+    }
+
     // ---------- Žádosti členů o zapnutí souhrnů (id = uid člena) ----------
     // Člen vytvoří / zruší svou žádost, admin ji vidí a vyřídí (zapnutí je v rodině: summariesMembers).
     match /summary_requests/{uid} {

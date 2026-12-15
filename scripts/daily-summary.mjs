@@ -144,7 +144,21 @@ const bucket = (uid) => {
   return byUser.get(uid);
 };
 const push = (obj, date, e) => { (obj[date] ||= []).push(e); };
-calSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).cal, e.date, e); });
+// Akce patří do souhrnu těm, koho se týkají (participants); bez seznamu jen autorovi.
+// U akce zadané někým jiným je v názvu, od koho je.
+calSnap.forEach(d => {
+  const e = d.data();
+  if (!e.userId) return;
+  const who = Array.isArray(e.participants) && e.participants.length ? e.participants : [e.userId];
+  for (const uid of who) {
+    if (uid === e.userId) push(bucket(uid).cal, e.date, e);
+    else {
+      const owner = profiles.get(e.userId);
+      const name = (owner?.familyDisplayName || '').trim() || owner?.displayName || '';
+      push(bucket(uid).cal, e.date, { ...e, title: name ? `${e.title} (od ${name})` : e.title });
+    }
+  }
+});
 schoolSnap.forEach(d => { const e = d.data(); if (e.userId) push(bucket(e.userId).school, e.date, e); });
 for (const uid of byUser.keys()) users.add(uid);
 if (dueMembers) { users.clear(); dueMembers.forEach(uid => users.add(uid)); }

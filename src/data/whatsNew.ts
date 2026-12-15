@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-15-ucastnici',
+    date: '2026-12-15',
+    items: [
+      "U akce v kalendáři teď označíš, koho se týká – sebe máš předvoleného, můžeš přidat další členy rodiny (i víc najednou). Označení dostanou upozornění (push, nebo při dalším otevření appky) a akci uvidí ve svém kalendáři i v souhrnech.",
+    ],
+  },
+  {
     id: '2026-12-15-stridani',
     date: '2026-12-15',
     items: [
