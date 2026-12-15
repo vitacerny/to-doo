@@ -6,6 +6,7 @@ import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { PlannerCalendar } from './components/PlannerCalendar';
 import { MemberIntro } from './components/MemberIntro';
+import { RotationPrompt } from './components/RotationPrompt';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries } from './services/familyService';
 import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
@@ -436,6 +437,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
+      <RotationPrompt />
       <MemberIntro hasGifts={hasGifts} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">

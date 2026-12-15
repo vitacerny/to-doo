@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-15-stridani',
+    date: '2026-12-15',
+    items: [
+      "Hodiny, které se střídají po týdnech (T1/T2/T3 – např. jeden týden fyzika, další chemie, pak biologie), už se nenabízejí jako skupiny. Appka se jednou zeptá, co máš tento týden, a další týdny dopočítá sama – v rozvrhu to jde kdykoliv opravit.",
+    ],
+  },
+  {
     id: '2026-12-14-lucice',
     date: '2026-12-14',
     items: [

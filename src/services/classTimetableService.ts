@@ -244,11 +244,17 @@ export async function fetchClassTimetable(classId: string): Promise<ClassTimetab
   return raw;
 }
 
+/** „Půlené“ hodiny T1/T2/T3: nejsou to skupiny, předměty se střídají po týdnech */
+export const isRotationGroup = (g: string) => /^T\d+$/i.test((g || '').trim());
+
+/** Má rozvrh třídy hodiny střídané po týdnech (T1/T2/T3)? */
+export const hasRotation = (raw: ClassTimetableRaw) => raw.atoms.some(a => isRotationGroup(a.group));
+
 /** Skupiny třídy, ze kterých si student vybírá (semináře, jazyky, TV …) */
 export function getGroupOptions(raw: ClassTimetableRaw): ClassGroupOption[] {
   const map = new Map<string, ClassGroupOption>();
   for (const a of raw.atoms) {
-    if (!a.group) continue;
+    if (!a.group || isRotationGroup(a.group)) continue;
     const opt = map.get(a.group) || { group: a.group, label: a.groupFull || a.group, subjects: [] };
     if (!opt.subjects.includes(a.subject)) opt.subjects.push(a.subject);
     map.set(a.group, opt);
@@ -275,7 +281,7 @@ export function getGroupQuestions(raw: ClassTimetableRaw): GroupQuestion[] {
   // slot (den, hodina, týden) -> skupiny, které v něm mají hodinu
   const slots = new Map<string, { day: number; period: number; groups: Set<string> }>();
   for (const a of raw.atoms) {
-    if (!a.group) continue;
+    if (!a.group || isRotationGroup(a.group)) continue;
     const key = `${a.day}-${a.period}-${a.weekType || ''}`;
     const slot = slots.get(key) || { day: a.day, period: a.period, groups: new Set<string>() };
     slot.groups.add(a.group);
@@ -319,8 +325,16 @@ export function getGroupQuestions(raw: ClassTimetableRaw): GroupQuestion[] {
 export function buildTimetable(raw: ClassTimetableRaw, className: string, groups: string[]): WeekTimetable {
   const chosen = new Set(groups);
   const tt: WeekTimetable = {};
+  // počet dílů střídání v každé hodině (T1–T3 = 3)
+  const rotCount = new Map<string, number>();
   for (const a of raw.atoms) {
-    if (a.group && !chosen.has(a.group)) continue;
+    if (!isRotationGroup(a.group)) continue;
+    const k = `${a.day}-${a.period}`;
+    rotCount.set(k, Math.max(rotCount.get(k) || 0, Number(a.group.trim().slice(1)) || 1));
+  }
+  for (const a of raw.atoms) {
+    const rotating = isRotationGroup(a.group);
+    if (a.group && !rotating && !chosen.has(a.group)) continue;
     const lesson: TimetableLesson = {
       subject: a.subject,
       teacher: a.teacher,
@@ -328,6 +342,9 @@ export function buildTimetable(raw: ClassTimetableRaw, className: string, groups
       group: a.group ? `${className} ${a.group}` : className
     };
     if (a.weekType) lesson.weekType = a.weekType;
+    if (rotating) {
+      lesson.rotation = { index: (Number(a.group.trim().slice(1)) || 1) - 1, count: rotCount.get(`${a.day}-${a.period}`) || 1 };
+    }
     ((tt[a.day] ||= {})[a.period] ||= []).push(lesson);
   }
   return tt;
@@ -375,7 +392,11 @@ export function applyProfileSchedule(p: UserProfile | null): boolean {
   const raw = getCachedRaw(p.schoolClass.id);
   if (!raw) return false;
   const groups = p.schoolGroups || [];
-  setActiveSchedule(p.schoolClass.name, buildTimetable(raw, p.schoolClass.name, groups), cacheIdFor(p.schoolClass, groups), scheduleOptionsFor(raw));
+  setActiveSchedule(p.schoolClass.name, buildTimetable(raw, p.schoolClass.name, groups), cacheIdFor(p.schoolClass, groups), {
+    ...scheduleOptionsFor(raw),
+    rotation: p.schoolRotation || null,
+    rotationTarget: { kind: 'profile' }
+  });
   return true;
 }
 

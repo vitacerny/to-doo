@@ -25,6 +25,8 @@ export interface TimetableLesson {
   room: string;
   group?: string;
   weekType?: 'even' | 'odd' | 'both'; // 'even' = S (sudý), 'odd' = L (lichý)
+  // „Půlené“ hodiny T1/T2/T3 v Bakalářích: předměty se střídají po týdnech (index 0 = T1)
+  rotation?: { index: number; count: number };
   note?: string;
 }
 
@@ -126,6 +128,79 @@ recomputeDerived();
 
 export const TIMETABLE_CHANGED_EVENT = 'timetable_changed';
 
+// ---------- Střídání hodin po týdnech (T1/T2/T3) ----------
+/** Který díl střídání (index, 0 = T1) má student v týdnu začínajícím weekStart (pondělí, yyyy-MM-dd) */
+export interface RotationAnchor { weekStart: string; index: number }
+/** Kam se volba ukládá: profil (osobní účet) nebo sdílený rozvrh člena rodiny */
+export type RotationTarget = { kind: 'profile' } | { kind: 'family'; ownerUid: string };
+
+let activeRotation: RotationAnchor | null = null;
+let activeRotationTarget: RotationTarget | null = null;
+
+const mondayNoon = (d: Date) => {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+};
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Pondělí týdne (yyyy-MM-dd) */
+export const weekStartOf = (date: Date) => ymd(mondayNoon(date));
+
+/** Index dílu střídání v týdnu daného data (undefined = student ještě neřekl, co má) */
+export function rotationIndexFor(date: Date, count: number, anchor: RotationAnchor | null = activeRotation): number | undefined {
+  if (!anchor || count < 1) return undefined;
+  const [y, m, d] = anchor.weekStart.split('-').map(Number);
+  const weeks = Math.round((mondayNoon(date).getTime() - mondayNoon(new Date(y, m - 1, d)).getTime()) / (7 * 86400000));
+  return (((anchor.index + weeks) % count) + count) % count;
+}
+
+export interface RotationOption { index: number; label: string; subjects: string[] }
+export interface RotationInfo { count: number; when: string; options: RotationOption[] }
+
+const DAY_SHORT_CS = ['Ne', 'Po', 'Út', 'St', 'Čt', 'Pá', 'So'];
+
+/** Střídání v rozvrhu: kdy (např. „Čt 2. h“) a co je v jednotlivých týdnech (T1 – FY …) */
+export function rotationInfoOf(tt: WeekTimetable): RotationInfo | null {
+  let count = 0;
+  const subjects = new Map<number, string[]>();
+  const when: string[] = [];
+  for (const [day, periods] of Object.entries(tt)) {
+    for (const [period, lessons] of Object.entries(periods)) {
+      const rot = lessons.filter(l => l.rotation);
+      if (rot.length === 0) continue;
+      when.push(`${DAY_SHORT_CS[Number(day)]} ${period}. h`);
+      for (const l of rot) {
+        count = Math.max(count, l.rotation!.count);
+        const list = subjects.get(l.rotation!.index) || [];
+        if (!list.includes(l.subject)) list.push(l.subject);
+        subjects.set(l.rotation!.index, list);
+      }
+    }
+  }
+  if (count === 0) return null;
+  const options: RotationOption[] = [];
+  for (let i = 0; i < count; i++) {
+    const subs = subjects.get(i) || [];
+    options.push({ index: i, subjects: subs, label: `T${i + 1}${subs.length ? ' – ' + subs.join(', ') : ''}` });
+  }
+  return { count, when: [...new Set(when)].join(' · '), options };
+}
+
+export const getActiveRotation = () => activeRotation;
+export const getActiveRotationTarget = () => activeRotationTarget;
+export const getActiveRotationInfo = () => rotationInfoOf(activeTimetable);
+
+/** Okamžitě použije novou volbu (uložení řeší volající) */
+export function setActiveRotation(anchor: RotationAnchor | null): void {
+  activeRotation = anchor;
+  try {
+    window.dispatchEvent(new Event(TIMETABLE_CHANGED_EVENT));
+  } catch {
+    // mimo prohlížeč
+  }
+}
+
 // Časy hodin aktivní školy (GHB = PERIODS) a jestli škola zveřejňuje změny v rozvrhu (suplování)
 let activePeriods: LessonPeriod[] = PERIODS;
 let activeHasChanges = true;
@@ -133,14 +208,22 @@ let activeHasChanges = true;
 export interface ScheduleOptions {
   periods?: LessonPeriod[]; // jiná škola = jiné časy hodin
   hasChanges?: boolean; // false = škola nezveřejňuje změny (ZŠ Lučice)
+  rotation?: RotationAnchor | null; // co má student tento týden u hodin T1/T2/T3
+  rotationTarget?: RotationTarget | null;
 }
 
 /** Přepne aktivní rozvrh (cacheId odliší mezipaměť suplování; '' = výchozí 8.A) */
 export function setActiveSchedule(className: string, timetable: WeekTimetable, cacheId: string, opts: ScheduleOptions = {}): void {
   const periods = opts.periods || PERIODS;
   const hasChanges = opts.hasChanges !== false;
+  const rotation = opts.rotation || null;
+  const rotationTarget = opts.rotationTarget || null;
   if (className === activeClassName && timetable === activeTimetable && cacheId === activeCacheId
-    && periods === activePeriods && hasChanges === activeHasChanges) return;
+    && periods === activePeriods && hasChanges === activeHasChanges
+    && JSON.stringify(rotation) === JSON.stringify(activeRotation)
+    && JSON.stringify(rotationTarget) === JSON.stringify(activeRotationTarget)) return;
+  activeRotation = rotation;
+  activeRotationTarget = rotationTarget;
   activeClassName = className;
   activeTimetable = timetable;
   activeCacheId = cacheId;
@@ -173,6 +256,8 @@ export const getActiveLesson = (date: Date, period: number): TimetableLesson | u
   const isEvenWeek = getISOWeekNumber(date) % 2 === 0;
   const lessons = activeTimetable[dayOfWeek]?.[period] || [];
   return lessons.find(l => {
+    // T1/T2/T3: hodina podle týdne (dokud student neřekl, co má, bere se T1)
+    if (l.rotation) return (rotationIndexFor(date, l.rotation.count) ?? 0) === l.rotation.index;
     if (!l.weekType || l.weekType === 'both') return true;
     if (isEvenWeek && l.weekType === 'even') return true;
     if (!isEvenWeek && l.weekType === 'odd') return true;

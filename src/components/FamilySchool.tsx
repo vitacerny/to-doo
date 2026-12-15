@@ -229,6 +229,7 @@ export const FamilySchool: React.FC = () => {
         <SchoolTimetableView
           key={`${selected.ownerUid}-${selected.updatedAt}-${version}`}
           readOnly={selected.ownerUid !== me}
+          canEditRotation={selected.ownerUid === me || isAdmin}
           ownerLabel={selected.ownerUid === me ? undefined : nameOf(selected.ownerUid, selected.ownerName)}
           onChangeClass={canEdit && owner ? () => setEditing({ owner, existing: selected }) : undefined}
         />

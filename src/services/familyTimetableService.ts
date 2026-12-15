@@ -1,10 +1,10 @@
 // Rozvrhy členů rodiny (záložka Škola). Každý člen má nejvýš jeden rozvrh, zakládá ho admin
 // nebo člen sám. Všichni v rodině vidí všechny rozvrhy (i se suplováním), písemky jen vlastník.
 
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { FamilyTimetable, SchoolClassRef, UserProfile } from '../types';
-import { resetActiveSchedule, setActiveSchedule, getActiveCacheId } from '../data/schoolTimetable';
+import { resetActiveSchedule, setActiveSchedule, getActiveCacheId, RotationAnchor } from '../data/schoolTimetable';
 import { buildTimetable, cacheIdFor, fetchClassTimetable, getCachedRaw, scheduleOptionsFor, usesBuiltInTimetable } from './classTimetableService';
 import { familyNameOf } from './familyService';
 
@@ -80,5 +80,14 @@ export async function activateFamilyTimetable(t: FamilyTimetable): Promise<void>
       if (!raw) throw err; // bez sítě aspoň starší kopie
     }
   }
-  setActiveSchedule(t.className, buildTimetable(raw!, t.className, t.groups), expectedCacheId(t), scheduleOptionsFor(raw!));
+  setActiveSchedule(t.className, buildTimetable(raw!, t.className, t.groups), expectedCacheId(t), {
+    ...scheduleOptionsFor(raw!),
+    rotation: t.rotation || null,
+    rotationTarget: { kind: 'family', ownerUid: t.ownerUid }
+  });
+}
+
+/** Uloží, co má člen v daném týdnu u střídaných hodin T1/T2/T3 */
+export async function saveFamilyRotation(ownerUid: string, rotation: RotationAnchor): Promise<void> {
+  await updateDoc(doc(db, COLLECTION, ownerUid), { rotation, updatedAt: new Date().toISOString() });
 }

@@ -1,3 +1,4 @@
+import type { RotationAnchor } from '../data/schoolTimetable';
 export interface UserProfile {
   uid: string;
   email: string;
@@ -10,6 +11,7 @@ export interface UserProfile {
   //   chybí (undefined) = původní účet s ručně opsaným rozvrhem 8.A,
   //   null = nový osobní účet, který ještě třídu nezvolil.
   schoolClass?: SchoolClassRef | null;
+  schoolRotation?: RotationAnchor; // co má student tento týden u střídaných hodin T1/T2/T3
   schoolGroups?: string[]; // zkratky skupin z rozvrhu Bakalářů (semináře, jazyky, TV …)
   // Rodina (jen rodinný účet): admin = kdo rodinu založil, member = účet, který admin vytvořil
   familyId?: string; // = kód rodiny (id dokumentu v kolekci families)
@@ -67,6 +69,7 @@ export interface FamilyTimetable {
   classId?: string;
   className: string;
   groups: string[];
+  rotation?: RotationAnchor; // střídané hodiny T1/T2/T3: co má člen v daném týdnu
   createdBy: string;
   updatedAt: string;
 }

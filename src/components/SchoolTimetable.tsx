@@ -62,6 +62,7 @@ import {
   TimetableLesson
 } from '../data/schoolTimetable';
 import { ClassPicker } from './ClassPicker';
+import { RotationBanner } from './RotationPrompt';
 import { FamilySchool } from './FamilySchool';
 import { needsClassChoice, usesBuiltInTimetable, ensureClassTimetable } from '../services/classTimetableService';
 import { UserProfile } from '../types';
@@ -174,7 +175,7 @@ export const SchoolTimetable: React.FC = () => {
   );
 };
 
-export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnly?: boolean; ownerLabel?: string }> = ({ onChangeClass, readOnly, ownerLabel }) => {
+export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnly?: boolean; ownerLabel?: string; canEditRotation?: boolean }> = ({ onChangeClass, readOnly, ownerLabel, canEditRotation }) => {
   const { currentUser } = useAuth();
   const className = getActiveClassName();
   const userId = currentUser?.uid || 'guest';
@@ -387,6 +388,9 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
           </div>
         </div>
       </div>
+
+      {/* Střídání hodin po týdnech (T1/T2/T3) */}
+      <RotationBanner weekStart={weekStart} canEdit={canEditRotation ?? !readOnly} />
 
       {/* Banner online suplování GHB */}
       {hasChanges ? (
@@ -754,6 +758,11 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                               <span className={isSubstituted ? 'font-extrabold text-amber-800' : ''}>
                                 {activeLesson.teacher}
                               </span>
+                              {activeLesson.rotation && (
+                                <span className="px-1 rounded text-[8px] font-bold uppercase bg-violet-600 text-white" title="Střídá se po týdnech">
+                                  T{activeLesson.rotation.index + 1}
+                                </span>
+                              )}
                               {activeLesson.weekType && (
                                 <span className={`px-1 rounded text-[8px] font-bold uppercase ${
                                   activeLesson.weekType === 'even'
@@ -1182,6 +1191,13 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                     <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                       <span className="font-bold text-slate-500">Skupina / Třída:</span>
                       <span className="font-bold text-slate-800">{lesson.group}</span>
+                    </div>
+                  )}
+
+                  {lesson.rotation && (
+                    <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-900">
+                      <span className="font-bold">Střídání po týdnech:</span>{' '}
+                      T{lesson.rotation.index + 1} z {lesson.rotation.count} (každý týden jiný předmět)
                     </div>
                   )}
 
