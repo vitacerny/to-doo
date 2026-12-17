@@ -1,7 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Users, Bell, PartyPopper, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { LATEST_WHATS_NEW_ID, unseenWhatsNew } from '../data/whatsNew';
+import { LATEST_WHATS_NEW_ID, NewsContext, unseenWhatsNew } from '../data/whatsNew';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { FamilyTimetable } from '../types';
+import { fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
+
+/** Co o členovi víme pro výběr novinek (např. jestli má v rozvrhu střídané hodiny T1/T2/T3) */
+async function loadNewsContext(uid: string): Promise<NewsContext> {
+  const ctx: NewsContext = { rotation: false };
+  try {
+    const snap = await getDoc(doc(db, 'family_timetables', uid));
+    const t = snap.exists() ? (snap.data() as FamilyTimetable) : null;
+    if (t?.classId && !t.builtIn) {
+      const raw = getCachedRaw(t.classId) || await fetchClassTimetable(t.classId).catch(() => null);
+      ctx.rotation = !!raw && hasRotation(raw);
+    }
+  } catch (err) {
+    console.warn('Novinky: rozvrh člena se nepodařilo zjistit:', err);
+  }
+  return ctx;
+}
 import { isIos, isStandalone } from '../services/pushService';
 
 // Nabídka instalace (Android / Chrome / Edge) – zachytíme ji hned po startu aplikace
@@ -123,7 +143,16 @@ export const MemberIntro: React.FC<{
 
   const isMember = userProfile?.familyRole === 'member';
   const showTour = isMember && !userProfile?.introSeen && !closed;
-  const news = isMember && userProfile?.introSeen && !closed ? unseenWhatsNew(userProfile.whatsNewSeen) : [];
+  // Novinky se ukážou, až víme, které se člena týkají
+  const [newsCtx, setNewsCtx] = useState<NewsContext | null>(null);
+  const wantsNews = isMember && !!userProfile?.introSeen && userProfile?.whatsNewSeen !== LATEST_WHATS_NEW_ID;
+  useEffect(() => {
+    if (!wantsNews || !userProfile?.uid || newsCtx) return;
+    let cancelled = false;
+    loadNewsContext(userProfile.uid).then(c => { if (!cancelled) setNewsCtx(c); });
+    return () => { cancelled = true; };
+  }, [wantsNews, userProfile?.uid, newsCtx]);
+  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, newsCtx) : [];
 
   const steps: Step[] = [
     {

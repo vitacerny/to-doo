@@ -1,17 +1,29 @@
 // Novinky pro členy rodiny („Teď umíme i tohle!“). Ukážou se po otevření aplikace členům (ne adminovi),
 // kteří je ještě neviděli. Nejnovější položka je PRVNÍ; id musí být jedinečné a už se nemění.
 // Při každé změně, která reálně něco změní i pro členy, sem přidej novou položku na začátek.
+// Týká-li se novinka jen některých členů, nastav `audience` (komu se ukáže); ostatní ji přeskočí.
 
 export interface WhatsNewEntry {
   id: string;
   date: string; // YYYY-MM-DD
   items: string[];
+  audience?: NewsAudience; // chybí = všem členům
+}
+
+// Komu se novinka ukáže:
+//   'rotation' = členům, jejichž rozvrh má hodiny střídané po týdnech (T1/T2/T3)
+export type NewsAudience = 'rotation';
+
+/** Co o členovi víme pro výběr novinek */
+export interface NewsContext {
+  rotation: boolean;
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: '2026-12-17-navic',
     date: '2026-12-17',
+    audience: 'rotation',
     items: [
       "Hodiny „navíc“ ze změn v rozvrhu se teď v rozvrhu správně ukážou (i místo odpadlé hodiny). U střídaných hodin T1/T2/T3 si appka podle nich sama zjistí, co je tento týden.",
     ],
@@ -26,6 +38,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: '2026-12-15-stridani',
     date: '2026-12-15',
+    audience: 'rotation',
     items: [
       "Hodiny, které se střídají po týdnech (T1/T2/T3 – např. jeden týden fyzika, další chemie, pak biologie), už se nenabízejí jako skupiny. Appka se jednou zeptá, co máš tento týden, a další týdny dopočítá sama – v rozvrhu to jde kdykoliv opravit.",
     ],
@@ -78,9 +91,11 @@ export const WHATS_NEW: WhatsNewEntry[] = [
 
 export const LATEST_WHATS_NEW_ID = WHATS_NEW[0]?.id;
 
-/** Novinky, které člen ještě neviděl (bez záznamu jen ta poslední) */
-export function unseenWhatsNew(seenId: string | undefined): WhatsNewEntry[] {
+/** Novinky, které člen ještě neviděl (bez záznamu jen ta poslední) a které se ho týkají */
+export function unseenWhatsNew(seenId: string | undefined, ctx: NewsContext): WhatsNewEntry[] {
   if (!WHATS_NEW.length || seenId === LATEST_WHATS_NEW_ID) return [];
   const idx = seenId ? WHATS_NEW.findIndex(e => e.id === seenId) : -1;
-  return idx === -1 ? WHATS_NEW.slice(0, 1) : WHATS_NEW.slice(0, idx);
+  const unseen = idx === -1 ? WHATS_NEW.slice(0, 1) : WHATS_NEW.slice(0, idx);
+  return unseen.filter(e => !e.audience || ctx[e.audience]);
 }
+
