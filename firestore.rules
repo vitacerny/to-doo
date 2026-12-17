@@ -64,7 +64,8 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn();
       allow create, update: if isMe(uid) && request.resource.data.uid == uid && validFamilyFields(uid);
-      allow delete: if false;
+      // vlastní profil smí smazat jen účet sám (admin maže člena přes jeho přihlášení)
+      allow delete: if isMe(uid);
     }
 
     // ---------- Rodiny ----------

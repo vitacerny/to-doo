@@ -7,6 +7,8 @@ import {
   initializeAuth,
   inMemoryPersistence,
   createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  deleteUser,
   updateProfile,
   signOut
 } from 'firebase/auth';
@@ -23,7 +25,9 @@ import {
   arrayUnion,
   arrayRemove,
   deleteDoc,
-  addDoc
+  addDoc,
+  getDocs,
+  Firestore
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Family, FamilyFeedback, FamilyMemberSecret, FeedbackKind, SummaryRequest, UserProfile } from '../types';
@@ -222,6 +226,67 @@ export async function createFamilyMember(
   } finally {
     await deleteApp(secondary).catch(() => {});
   }
+}
+
+/**
+ * Admin smaže člena: přihlásí se (v oddělené instanci) k jeho účtu uloženým heslem, smaže jeho data
+ * (kalendář, školu, dárky, oznámení, rozvrh v rodině, profil) i samotný účet, pak ho odebere z rodiny.
+ */
+export async function deleteFamilyMember(familyId: string, adminUid: string, secret: FamilyMemberSecret): Promise<void> {
+  const uid = secret.uid;
+  const secondary = initializeApp(getApp().options, `family-delete-${Date.now()}`);
+  try {
+    const secAuth = initializeAuth(secondary, { persistence: inMemoryPersistence });
+    let cred;
+    try {
+      cred = await signInWithEmailAndPassword(secAuth, memberEmail(familyId, secret.username), secret.password);
+    } catch (err: any) {
+      // účet už neexistuje -> jen uklidíme rodinu; existuje, ale nesedí heslo -> nemazat napůl
+      const profileExists = (await getDoc(doc(db, 'users', uid)).catch(() => null))?.exists();
+      if ((err?.code === 'auth/user-not-found' || err?.code === 'auth/invalid-credential') && !profileExists) {
+        console.warn('Účet člena už neexistuje:', err?.code);
+        cred = null;
+      } else if (err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password') {
+        throw new Error('K účtu člena se nepodařilo přihlásit (uložené heslo nesedí). Člen nebyl smazán.');
+      } else {
+        throw err;
+      }
+    }
+    if (cred) {
+      const sdb: Firestore = getFirestore(secondary);
+      const wipe = async (col: string, field: string, extra?: [string, string]) => {
+        const q = extra
+          ? query(collection(sdb, col), where(field, '==', uid), where(extra[0], '==', extra[1]))
+          : query(collection(sdb, col), where(field, '==', uid));
+        const snap = await getDocs(q);
+        await Promise.all(snap.docs.map(d => deleteDoc(d.ref)));
+      };
+      for (const col of ['calendar_events', 'school_events', 'pending_compensations', 'christmas_gifts', 'push_subscriptions']) {
+        await wipe(col, 'userId').catch(err => console.warn(`Mazání ${col} selhalo:`, err));
+      }
+      await wipe('family_calendar', 'ownerUid', ['familyId', familyId]).catch(err => console.warn('Mazání family_calendar selhalo:', err));
+      await wipe('family_notices', 'toUid').catch(err => console.warn('Mazání family_notices selhalo:', err));
+      await deleteDoc(doc(sdb, 'summary_requests', uid)).catch(() => {});
+      await deleteDoc(doc(sdb, 'family_timetables', uid)).catch(() => {});
+      try {
+        await deleteDoc(doc(sdb, 'users', uid));
+      } catch {
+        // starší pravidla mazání profilu nepovolují – aspoň ho odpojíme od rodiny
+        await setDoc(doc(sdb, 'users', uid), { uid, familyId: null, familyRole: null, deleted: true }, { merge: true });
+      }
+      await deleteUser(cred.user);
+    }
+  } finally {
+    await deleteApp(secondary).catch(() => {});
+  }
+
+  // Úklid na straně admina
+  await deleteDoc(doc(db, 'family_timetables', uid)).catch(() => {});
+  const fb = await getDocs(query(collection(db, 'family_feedback'), where('adminUid', '==', adminUid), where('fromUid', '==', uid))).catch(() => null);
+  if (fb) await Promise.all(fb.docs.map(d => deleteDoc(d.ref)));
+  await deleteDoc(doc(db, 'summary_requests', uid)).catch(() => {});
+  await updateDoc(doc(db, 'families', familyId), { giftsMembers: arrayRemove(uid), summariesMembers: arrayRemove(uid) }).catch(() => {});
+  await deleteDoc(doc(db, 'families', familyId, 'members', uid));
 }
 
 // ---------- Zpětná vazba od členů (kolekce family_feedback) ----------

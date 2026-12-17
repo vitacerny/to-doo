@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Newspaper, BellRing } from 'lucide-react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Newspaper, BellRing, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FeedbackInbox, FeedbackSender } from './FamilyFeedback';
 import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
@@ -14,7 +14,8 @@ import {
   familyNameOf,
   syncFamilyNameToTimetable,
   subscribeSummaryRequests,
-  usernameSlug
+  usernameSlug,
+  deleteFamilyMember
 } from '../services/familyService';
 
 // Adresa appky do textu s přihlášením (z localhostu se pošle ostrá adresa)
@@ -120,6 +121,18 @@ export const FamilyPanel: React.FC = () => {
               onToggleSummaries={isAdmin && m.familyRole !== 'admin'
                 ? (on) => setMemberSummaries(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
                 : undefined}
+              onDelete={isAdmin && m.familyRole !== 'admin' && secretByUid.get(m.uid) && userProfile
+                ? async () => {
+                    const name = familyNameOf(m);
+                    if (!window.confirm(`Opravdu smazat člena „${name}“?\n\nSmaže se jeho účet (už se nepřihlásí) a všechno, co v appce má: kalendář, škola, dárky, rozvrh, oznámení. Nejde to vrátit.`)) return;
+                    const typed = window.prompt(`Pro potvrzení napiš jméno člena: ${name}`);
+                    if ((typed || '').trim().toLowerCase() !== name.trim().toLowerCase()) {
+                      alert('Jméno nesouhlasí – člen nebyl smazán.');
+                      return;
+                    }
+                    await deleteFamilyMember(familyId, userProfile.uid, secretByUid.get(m.uid)!);
+                  }
+                : undefined}
             />
           ))}
         </ul>
@@ -209,9 +222,22 @@ const MemberRow: React.FC<{
   isMe: boolean;
   gifts: boolean;
   onToggleGifts?: (on: boolean) => void;
+  onDelete?: () => Promise<void>;
   summaries: boolean;
   onToggleSummaries?: (on: boolean) => void;
-}> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
+}> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, summaries, onToggleSummaries, onDelete }) => {
+  const [deleting, setDeleting] = useState(false);
+  const runDelete = async () => {
+    if (!onDelete) return;
+    setDeleting(true);
+    try {
+      await onDelete();
+    } catch (err) {
+      alert('Smazání se nepodařilo: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setDeleting(false);
+    }
+  };
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
   // Admin: jméno, pod kterým ho vidí rodina (v účtu zůstává původní)
@@ -329,6 +355,17 @@ const MemberRow: React.FC<{
             {copied ? 'Zkopírováno' : 'Kopírovat přihlášení'}
           </button>
         </div>
+      )}
+      {onDelete && (
+        <button
+          onClick={runDelete}
+          disabled={deleting}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 text-[11px] font-bold text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-50"
+          title="Smazat člena i jeho účet"
+        >
+          {deleting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+          {deleting ? 'Mažu…' : 'Smazat'}
+        </button>
       )}
     </li>
   );
