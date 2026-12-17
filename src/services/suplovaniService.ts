@@ -6,10 +6,12 @@ import {
   TimetableLesson,
   getUserGroupTokens,
   getUserSubjects,
-  activeScheduleHasChanges
+  activeScheduleHasChanges,
+  RotationAnchor,
+  weekStartOf
 } from '../data/schoolTimetable';
 
-export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'other';
+export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'extra' | 'other';
 
 export interface SchoolSubstitutionChange {
   period: number;
@@ -56,6 +58,7 @@ export interface EffectiveLesson {
  */
 function classifyChange(changeType: string): ChangeKind {
   const t = (changeType || '').toLowerCase();
+  if (t.includes('navíc') || t.includes('navic')) return 'extra'; // hodina navíc (i místo odpadlé)
   if (t.includes('odpad') || t.includes('zrušeno')) return 'cancel';
   if (t.includes('přesun')) return 'move';
   if (t.includes('výměn')) return 'swap';
@@ -609,6 +612,9 @@ export function getEffectiveDayLessons(
     const cur = result[ch.period];
     if (!cur) continue;
     if (ch.kind === 'cancel') {
+      // Střídané hodiny T1/T2/T3: škola ruší všechny tři a platnou dává jako „navíc“ –
+      // zrušení jiného předmětu z trojice se tohohle týdne netýká
+      if (cur.lesson.rotation && ch.subject && !sameSubject(ch.subject, cur.lesson.subject)) continue;
       result[ch.period] = { ...cur, status: 'cancelled', change: ch };
     } else if ((ch.kind === 'move' || ch.kind === 'swap') && ch.direction === 'out') {
       const loc = linkedLocation(ch);
@@ -643,7 +649,8 @@ export function getEffectiveDayLessons(
   for (const ch of changes) {
     if (ch.kind === 'cancel' || ch.kind === 'move' || ch.kind === 'swap') continue;
     const cur = result[ch.period];
-    if (cur) {
+    // hodina „navíc“ obsadí i odpadlou hodinu (škola tak řeší střídání T1/T2/T3)
+    if (cur && !(cur.status === 'cancelled' && ch.kind === 'extra')) {
       if (cur.status === 'cancelled') continue;
       result[ch.period] = {
         lesson: {
@@ -672,6 +679,26 @@ export function getEffectiveDayLessons(
   }
 
   return result;
+}
+
+/**
+ * Střídání T1/T2/T3 podle změn: škola každý týden dá všechny tři předměty odpadnout
+ * a platný zapíše jako „navíc“. Vrátí, co třída měla v nejnovějším takovém týdnu (null = nic).
+ */
+export function detectRotationFromChanges(days: DailySubstitutionResult[]): RotationAnchor | null {
+  const tt = getActiveTimetable();
+  let best: { date: Date; index: number } | null = null;
+  for (const d of days) {
+    const [dd, mm, yy] = normalizeCzDate(d.date).split('.').map(Number);
+    if (!dd || !mm || !yy) continue;
+    const date = new Date(yy, mm - 1, dd, 12);
+    for (const ch of d.classChanges || []) {
+      if (ch.kind !== 'extra') continue;
+      const rot = (tt[date.getDay()]?.[ch.period] || []).find(l => l.rotation && sameSubject(l.subject, ch.subject));
+      if (rot && (!best || date > best.date)) best = { date, index: rot.rotation!.index };
+    }
+  }
+  return best ? { weekStart: weekStartOf(best.date), index: best.index } : null;
 }
 
 /**

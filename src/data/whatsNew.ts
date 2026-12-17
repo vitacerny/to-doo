@@ -10,6 +10,13 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-17-navic',
+    date: '2026-12-17',
+    items: [
+      "Hodiny „navíc“ ze změn v rozvrhu se teď v rozvrhu správně ukážou (i místo odpadlé hodiny). U střídaných hodin T1/T2/T3 si appka podle nich sama zjistí, co je tento týden.",
+    ],
+  },
+  {
     id: '2026-12-15-ucastnici',
     date: '2026-12-15',
     items: [

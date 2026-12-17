@@ -62,7 +62,7 @@ import {
   TimetableLesson
 } from '../data/schoolTimetable';
 import { ClassPicker } from './ClassPicker';
-import { RotationBanner } from './RotationPrompt';
+import { RotationBanner, RotationAutoDetect } from './RotationPrompt';
 import { FamilySchool } from './FamilySchool';
 import { needsClassChoice, usesBuiltInTimetable, ensureClassTimetable } from '../services/classTimetableService';
 import { UserProfile } from '../types';
@@ -389,7 +389,8 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
         </div>
       </div>
 
-      {/* Střídání hodin po týdnech (T1/T2/T3) */}
+      {/* Střídání hodin po týdnech (T1/T2/T3) – zjišťuje se i ze změn („navíc“) */}
+      <RotationAutoDetect days={substitutionData?.days} canEdit={canEditRotation ?? !readOnly} />
       <RotationBanner weekStart={weekStart} canEdit={canEditRotation ?? !readOnly} />
 
       {/* Banner online suplování GHB */}
@@ -670,7 +671,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                         : status === 'swapped-in'
                         ? 'Výměna'
                         : isChanged
-                        ? (matchedChange?.kind === 'merge' ? 'Spojeno' : matchedChange?.kind === 'substitute' ? 'Supl' : 'Změna')
+                        ? (matchedChange?.kind === 'merge' ? 'Spojeno' : matchedChange?.kind === 'substitute' ? 'Supl' : matchedChange?.kind === 'extra' ? 'Navíc' : 'Změna')
                         : '';
 
                       const defaultStyle = SUBJECT_STYLES[activeLesson.subject] || {

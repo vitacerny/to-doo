@@ -18,6 +18,7 @@ import {
 } from '../data/schoolTimetable';
 import { buildTimetable, fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
 import { saveFamilyRotation } from '../services/familyTimetableService';
+import { DailySubstitutionResult, detectRotationFromChanges } from '../services/suplovaniService';
 
 /** Uložení volby „co mám tento týden“ (profil, nebo sdílený rozvrh člena rodiny) */
 function useSaveRotation() {
@@ -117,6 +118,26 @@ export const RotationBanner: React.FC<{ weekStart: Date; canEdit: boolean }> = (
       )}
     </div>
   );
+};
+
+/**
+ * Škola u střídaných hodin dává platný předmět jako „navíc“ – podle toho se střídání
+ * samo srovná (i do budoucna). Bez změny se nic neukládá.
+ */
+export const RotationAutoDetect: React.FC<{ days?: DailySubstitutionResult[]; canEdit: boolean }> = ({ days, canEdit }) => {
+  const save = useSaveRotation();
+  useEffect(() => {
+    if (!days?.length) return;
+    const info = getActiveRotationInfo();
+    const found = detectRotationFromChanges(days);
+    const target = getActiveRotationTarget();
+    if (!info || !found || !target) return;
+    const [y, m, d] = found.weekStart.split('-').map(Number);
+    if (rotationIndexFor(new Date(y, m - 1, d, 12), info.count) === found.index) return;
+    if (canEdit) save(found, target).catch(err => console.warn('Uložení střídání selhalo:', err));
+    else setActiveRotation(found);
+  }, [days, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 };
 
 /**
