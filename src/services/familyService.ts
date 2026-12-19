@@ -129,6 +129,11 @@ export async function setMemberCookies(family: Family, uid: string, enabled: boo
     : { cookiesMembers: enabled ? arrayUnion(uid) : arrayRemove(uid) });
 }
 
+/** Admin zvolí jarní prázdniny rodiny pro daný školní rok (klíč '2026-2027') */
+export async function setFamilySpringBreak(familyId: string, yearKey: string, weekStart: string): Promise<void> {
+  await updateDoc(doc(db, 'families', familyId), { [`springBreak.${yearKey}`]: weekStart });
+}
+
 // ---------- Souhrny dne pro členy (výchozí vypnuto, zapíná admin) ----------
 
 /** Má člověk zapnuté souhrny? Mimo rodinu a admin vždy, člen jen se schválením. */

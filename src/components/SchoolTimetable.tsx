@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { format, addWeeks, subWeeks, startOfWeek, endOfWeek, isSameDay, getDay } from 'date-fns';
+import { useHolidays, dayHolidayLabels } from '../data/schoolHolidays';
 import { cs } from 'date-fns/locale';
 import { 
   ChevronLeft, 
@@ -176,6 +177,7 @@ export const SchoolTimetable: React.FC = () => {
 };
 
 export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnly?: boolean; ownerLabel?: string; canEditRotation?: boolean }> = ({ onChangeClass, readOnly, ownerLabel, canEditRotation }) => {
+  const { periods: holidayPeriods } = useHolidays();
   const { currentUser } = useAuth();
   const className = getActiveClassName();
   const userId = currentUser?.uid || 'guest';
@@ -570,6 +572,9 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                     }`}>
                       <div className="text-sm">{day.short}</div>
                       <div className="text-[10px] font-normal text-slate-400">{format(day.date, 'd. M.')}</div>
+                      {dayHolidayLabels(format(day.date, 'yyyy-MM-dd'), holidayPeriods).slice(0, 1).map(h => (
+                        <div key={h.label} className={`text-[9px] font-bold leading-tight mt-0.5 ${h.kind === 'state' ? 'text-rose-600' : 'text-amber-700'}`}>{h.label}</div>
+                      ))}
                     </td>
 
                     {/* Hodiny 0 - 9 */}

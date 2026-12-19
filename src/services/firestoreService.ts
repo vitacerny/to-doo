@@ -749,6 +749,7 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
     category: event.category || 'event',
     tutoring: event.tutoring,
     recurringSeriesId: event.recurringSeriesId,
+    ...(event.skipHolidays ? { skipHolidays: true } : {}),
     isDone: event.isDone || false,
     ...(event.visibility ? { visibility: event.visibility } : {}),
     ...(event.participants ? { participants: event.participants } : {}),

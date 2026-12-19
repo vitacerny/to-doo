@@ -24,7 +24,17 @@ export interface UserProfile {
   whatsNewSeen?: string; // id poslední viděné novinky („Teď umíme i tohle!“)
   // Člen rodiny: které souhrny chce a v kolik (admin má pevné časy podle svého dne)
   summarySettings?: SummarySettings;
+  // Prázdniny: jak to má s doučováním (platí pro všechna jeho doučování)
+  tutoringHolidayMode?: TutoringHolidayMode;
+  // Rozhodnutí před konkrétními prázdninami: 'idBloku|tutoring' nebo 'idBloku|idSérie' -> keep / cancel
+  holidayDecisions?: Record<string, 'keep' | 'cancel'>;
+  // Jarní prázdniny účtu bez rodiny ('2026-2027' -> začátek týdne); v rodině je volí admin
+  springBreak?: Record<string, string>;
 }
+
+// never = o prázdninách nikdy (hodiny ze série se zruší), sometimes = před prázdninami se zeptá,
+// often = co nejčastěji (hodiny zůstanou)
+export type TutoringHolidayMode = 'never' | 'sometimes' | 'often';
 
 export interface Family {
   id: string; // kód rodiny, např. 'K7P2QX' (zadává se při přihlášení člena)
@@ -35,6 +45,7 @@ export interface Family {
   summariesMembers?: string[]; // členové se zapnutými souhrny dne (admin je má vždy)
   cookiesMembers?: string[]; // členové, kterým admin zapnul záložku Cukroví (výchozí nikdo)
   cookiesAdminOff?: boolean; // admin si záložku Cukroví vypnul (jinak ji má)
+  springBreak?: Record<string, string>; // jarní prázdniny rodiny: '2026-2027' -> začátek týdne (volí admin)
 }
 
 // Zpětná vazba člena rodiny adminovi (kolekce family_feedback)
@@ -223,6 +234,7 @@ export interface CalendarEvent {
   category: EventCategory;
   tutoring?: TutoringDetails;
   recurringSeriesId?: string; // ID série opakování
+  skipHolidays?: boolean; // „O prázdninách nikdy“ – termíny série o prázdninách a svátcích se ruší
   isDone?: boolean;
   createdAt: string;
   updatedAt?: string; // ISO čas poslední ruční změny – při synchronizaci mezi zařízeními vyhrává novější verze

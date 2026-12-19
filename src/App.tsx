@@ -10,6 +10,8 @@ import { PlannerCalendar } from './components/PlannerCalendar';
 import { MemberIntro, PLANNER_SUBTAB_EVENT } from './components/MemberIntro';
 import { FamilyNotices } from './components/FamilyNotices';
 import { RotationPrompt } from './components/RotationPrompt';
+import { HolidayPrompts } from './components/HolidayPrompts';
+import { setSpringChoices } from './data/schoolHolidays';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries, hasCookies } from './services/familyService';
 import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
@@ -38,6 +40,10 @@ export const App: React.FC = () => {
     if (!userProfile?.familyId) { setFamily(null); return; }
     return subscribeFamily(userProfile.familyId, setFamily);
   }, [userProfile?.familyId]);
+  // Jarní prázdniny: v rodině je volí admin (dokument rodiny), účet bez rodiny si je volí sám
+  useEffect(() => {
+    setSpringChoices((userProfile?.familyId ? family?.springBreak : userProfile?.springBreak) || {});
+  }, [userProfile?.familyId, userProfile?.springBreak, family?.springBreak]);
   const hasGifts = userProfile?.familyRole !== 'member' || !!family?.giftsMembers?.includes(userProfile.uid);
   // Cukroví: společné pro rodinu; člen jen když mu ho admin zapnul, admin dokud si ho nevypne
   const showCookies = hasCookies(userProfile, family);
@@ -469,6 +475,7 @@ export const App: React.FC = () => {
 
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
+      <HolidayPrompts events={calendarEvents} family={family} />
       <FamilyNotices
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}

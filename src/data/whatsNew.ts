@@ -23,6 +23,15 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-19-prazdniny',
+    date: '2026-12-19',
+    items: [
+      "Prázdniny a státní svátky jsou teď vidět v kalendáři i v rozvrhu (jarní prázdniny podle týdne, který vybral admin rodiny).",
+      "U opakované akce můžeš zaškrtnout „O prázdninách nikdy“. Když by akce bez toho vyšla na prázdniny, appka se pár dní předem zeptá, jak to bude.",
+      "Kdo má doučování, jednou si vybere, jak to s ním má o prázdninách: nikdy, někdy (zeptá se před každými prázdninami), nebo co nejčastěji. Změnit to jde ve formuláři doučování.",
+    ],
+  },
+  {
     id: '2026-12-19-ukoly',
     date: '2026-12-19',
     items: [

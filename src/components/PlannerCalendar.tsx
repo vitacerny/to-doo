@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility } from '../types';
+import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility, TutoringHolidayMode } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   createCalendarEvent, 
@@ -62,6 +62,7 @@ import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
 import { sendEventNotices } from '../services/familyNoticeService';
+import { useHolidays, blockOf, dayHolidayLabels } from '../data/schoolHolidays';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -202,7 +203,10 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
 };
 
 export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects, familyEvents = [] }) => {
-  const { currentUser, userProfile, usersList } = useAuth();
+  const { currentUser, userProfile, usersList, updateMyProfile } = useAuth();
+  // Prázdniny a státní svátky (včetně jarních prázdnin rodiny)
+  const { periods: holidayPeriods, blocks: holidayBlocks } = useHolidays();
+  const holidayLabelsOf = (dateStr: string) => dayHolidayLabels(dateStr, holidayPeriods);
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
   // Rozvrh je k dispozici: původní účet (8.A), nebo už načtený rozvrh zvolené třídy
@@ -305,6 +309,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   // Tutoring Schedule / Recurrence Options
   const [isRecurring, setIsRecurring] = useState(true);
+  const [skipHolidays, setSkipHolidays] = useState(false); // „O prázdninách nikdy“ (opakované akce kromě doučování)
   const [selectedDays, setSelectedDays] = useState<number[]>([]); // Výchozí žádný den
   const [dayTimes, setDayTimes] = useState<Record<number, { startTime: string; endTime: string }>>({});
   const [alternateSubjects, setAlternateSubjects] = useState(false); // Výchozí nestřídat
@@ -479,6 +484,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setPreparedNote('');
     setTargetPreparationNote('');
     setIsRecurring(true); // Výchozí opakování zaškrtnuto
+    setSkipHolidays(false);
     setSelectedDays([]); // Žádný předem vybraný den
     setDayTimes({});
     setAlternateSubjects(false); // Výchozí nestřídat
@@ -514,6 +520,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     setVisibility(ev.visibility || 'family');
     setParticipants(ev.participants || [ev.userId]);
     setIsRecurring(false); // Edit single
+    setSkipHolidays(!!ev.skipHolidays);
     setCollisionWarning(null);
 
     if (ev.tutoring) {
@@ -817,6 +824,13 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           participants: pp
         });
 
+        // „O prázdninách nikdy“ platí pro celou sérii (termíny o prázdninách pak zruší HolidayPrompts)
+        if (editingEvent.recurringSeriesId && category !== 'tutoring' && skipHolidays !== !!editingEvent.skipHolidays) {
+          for (const se of events.filter(x => x.recurringSeriesId === editingEvent.recurringSeriesId && !x.familyOwnerName)) {
+            await updateCalendarEvent(se.id, { skipHolidays });
+          }
+        }
+
         // Nově označeným členům upozornění
         if (pp && userProfile) {
           const before = editingEvent.participants || [editingEvent.userId];
@@ -896,6 +910,11 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           weekOffset++;
         }
 
+        // Prázdniny a státní svátky: u akce se zaškrtnutým „O prázdninách nikdy“ a u doučování,
+        // když to má člen o prázdninách „nikdy“, se termíny o prázdninách vůbec nevytvoří
+        const holidaySkip = category === 'tutoring' ? userProfile?.tutoringHolidayMode === 'never' : skipHolidays;
+        if (holidaySkip) occurrences = occurrences.filter(occ => !blockOf(occ.date, holidayBlocks));
+
         // Termíny doučování kolidující s bloky "Nemůžu" vynecháme
         if (category === 'tutoring') {
           const blocked = occurrences.filter(occ => findUnavailableConflict(occ.date, occ.sTime, occ.eTime));
@@ -963,6 +982,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             category,
             tutoring: tutoringPayload,
             recurringSeriesId: seriesId,
+            ...(category !== 'tutoring' && skipHolidays ? { skipHolidays: true } : {}),
             isDone: false,
             ...(category !== 'tutoring' ? { visibility } : {}),
             ...(pp ? { participants: pp } : {})
@@ -1878,6 +1898,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               const isTodayDate = isSameDay(day, new Date());
               const dayEvs = eventsByDate.get(dateStr) || [];
               const dayTasksList = tasksByDate.get(dateStr) || [];
+              const holidayLabels = holidayLabelsOf(dateStr);
 
               return (
                 <div
@@ -1887,7 +1908,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     handleOpenNewModal(dateStr);
                   }}
                   className={`min-h-[110px] sm:min-h-[130px] p-1.5 sm:p-2 flex flex-col transition hover:bg-slate-50/80 cursor-pointer ${
-                    !isCurrentMonth ? 'bg-slate-50/50 text-slate-400' : 'bg-white text-slate-800'
+                    !isCurrentMonth ? 'bg-slate-50/50 text-slate-400' : holidayLabels.length ? 'bg-amber-50/60 text-slate-800' : 'bg-white text-slate-800'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -1908,6 +1929,14 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       </span>
                     )}
                   </div>
+                  {holidayLabels.length > 0 && (
+                    <div
+                      className={`truncate text-[9px] sm:text-[10px] font-bold mb-1 ${holidayLabels[0].kind === 'state' ? 'text-rose-600' : 'text-amber-700'}`}
+                      title={holidayLabels.map(h => h.label).join(' · ')}
+                    >
+                      {holidayLabels[0].label}
+                    </div>
+                  )}
 
                   {/* Events list */}
                   <div className="flex-1 space-y-1 overflow-hidden">
@@ -2003,6 +2032,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                 <div className="flex items-center justify-between mb-1.5">
                   <div className={`text-xs font-extrabold uppercase tracking-wide ${isTodayDate ? 'text-indigo-700' : isWeekend ? 'text-rose-600' : 'text-slate-600'}`}>
                     {format(day, 'EEEE d. M.', { locale: cs })}
+                    {holidayLabelsOf(dateStr).length > 0 && (
+                      <span className="ml-2 normal-case tracking-normal font-bold text-[11px] text-amber-700">{holidayLabelsOf(dateStr).map(h => h.label).join(' · ')}</span>
+                    )}
                   </div>
                   <button
                     onClick={() => handleOpenNewModal(dateStr)}
@@ -2089,6 +2121,14 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                   >
                     {format(d, 'd')}
                   </span>
+                  {holidayLabelsOf(format(d, 'yyyy-MM-dd')).length > 0 && (
+                    <span
+                      className={`mt-0.5 px-1 max-w-full truncate normal-case tracking-normal text-[10px] font-bold ${holidayLabelsOf(format(d, 'yyyy-MM-dd'))[0].kind === 'state' ? 'text-rose-600' : 'text-amber-700'}`}
+                      title={holidayLabelsOf(format(d, 'yyyy-MM-dd')).map(h => h.label).join(' · ')}
+                    >
+                      {holidayLabelsOf(format(d, 'yyyy-MM-dd'))[0].label}
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -2221,6 +2261,11 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               <p className="text-xs text-slate-500">
                 Přehled doučování a plánovaných aktivit pro tento den
               </p>
+              {holidayLabelsOf(selectedDayFormatted).length > 0 && (
+                <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                  🌴 {holidayLabelsOf(selectedDayFormatted).map(h => h.label).join(' · ')}
+                </p>
+              )}
             </div>
 
             <button
@@ -3498,6 +3543,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     </div>
                   )}
 
+                  {/* Doučování o prázdninách (platí pro všechna doučování) */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-indigo-100">
+                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Doučování o prázdninách:</span>
+                    <select
+                      value={userProfile?.tutoringHolidayMode || ''}
+                      onChange={(e) => e.target.value && updateMyProfile({ tutoringHolidayMode: e.target.value as TutoringHolidayMode }).catch(err => alert('Uložení se nepodařilo: ' + err))}
+                      className="text-xs bg-white border border-slate-200 rounded-lg px-2 py-1 font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {!userProfile?.tutoringHolidayMode && <option value="">zatím nezvoleno</option>}
+                      <option value="never">Nikdy (hodiny ze série se zruší)</option>
+                      <option value="sometimes">Někdy (před prázdninami se zeptám)</option>
+                      <option value="often">Co nejčastěji (hodiny zůstanou)</option>
+                    </select>
+                  </div>
+
                   {/* RECURRING & ALTERNATING SETTINGS (Pouze pro nové doučování) */}
                   {!editingEvent && (
                     <div className="pt-2 border-t border-indigo-100 space-y-3">
@@ -3831,6 +3891,22 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                 </div>
               )}
 
+              {/* Úprava termínu opakované akce: „O prázdninách nikdy“ pro celou sérii */}
+              {category !== 'tutoring' && editingEvent?.recurringSeriesId && (
+                <label className="flex items-start gap-2 p-3 bg-amber-50/60 border border-amber-200 rounded-2xl cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={skipHolidays}
+                    onChange={(e) => setSkipHolidays(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 text-amber-600 rounded focus:ring-amber-500"
+                  />
+                  <span>
+                    <span className="block text-xs font-bold text-slate-800">O prázdninách nikdy (celá série)</span>
+                    <span className="block text-[11px] text-slate-500">Termíny o prázdninách a státních svátcích se zruší.</span>
+                  </span>
+                </label>
+              )}
+
               {/* OPAKOVÁNÍ PRO BĚŽNÉ UDÁLOSTI (pokud není doučování) */}
               {category !== 'tutoring' && !editingEvent && (
                 <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-3">
@@ -3849,6 +3925,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                   {isRecurring && (
                     <div className="space-y-3 pl-6 animate-in fade-in duration-150">
                       <div>
+                        <label className="flex items-center gap-2 mb-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={skipHolidays}
+                            onChange={(e) => setSkipHolidays(e.target.checked)}
+                            className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500"
+                          />
+                          <span className="text-xs font-bold text-slate-800">O prázdninách nikdy</span>
+                          <span className="text-[11px] text-slate-500">(ani o státních svátcích)</span>
+                        </label>
                         <span className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                           Vyberte dny v týdnu pro opakování:
                         </span>
