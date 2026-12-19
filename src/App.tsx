@@ -4,15 +4,17 @@ import { AuthModal } from './components/AuthModal';
 import { Dashboard } from './components/Dashboard';
 import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
+import { FamilyCookies } from './components/FamilyCookies';
+import { subscribeFamilyCookies } from './services/familyCookieService';
 import { PlannerCalendar } from './components/PlannerCalendar';
 import { MemberIntro, PLANNER_SUBTAB_EVENT } from './components/MemberIntro';
 import { FamilyNotices } from './components/FamilyNotices';
 import { RotationPrompt } from './components/RotationPrompt';
 import { FamilyPanel } from './components/FamilyPanel';
-import { subscribeFamily, hasSummaries } from './services/familyService';
+import { subscribeFamily, hasSummaries, hasCookies } from './services/familyService';
 import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
 import { Family } from './types';
-import { Project, Section, Task, ChristmasGift, CalendarEvent } from './types';
+import { Project, Section, Task, ChristmasGift, CalendarEvent, FamilyCookie } from './types';
 import { 
   subscribeProjects, 
   subscribeSections, 
@@ -21,7 +23,7 @@ import {
   subscribeCalendarEvents,
   SYNC_ERROR_EVENT
 } from './services/firestoreService';
-import { LogOut, CheckCircle2, FolderKanban, Gift, Calendar as CalendarIcon, Bell, BellOff, Users } from 'lucide-react';
+import { LogOut, CheckCircle2, FolderKanban, Gift, Cookie, Calendar as CalendarIcon, Bell, BellOff, Users } from 'lucide-react';
 import { getPushStatus, enablePush, disablePush, PushStatus } from './services/pushService';
 
 export const App: React.FC = () => {
@@ -37,8 +39,10 @@ export const App: React.FC = () => {
     return subscribeFamily(userProfile.familyId, setFamily);
   }, [userProfile?.familyId]);
   const hasGifts = userProfile?.familyRole !== 'member' || !!family?.giftsMembers?.includes(userProfile.uid);
-  const tabCount = 2 + (hasGifts ? 1 : 0) + (isFamily ? 1 : 0);
-  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'family'>(() =>
+  // Cukroví: společné pro rodinu; člen jen když mu ho admin zapnul, admin dokud si ho nevypne
+  const showCookies = hasCookies(userProfile, family);
+  const tabCount = 2 + (hasGifts ? 1 : 0) + (showCookies ? 1 : 0) + (isFamily ? 1 : 0);
+  const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'cookies' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
     ['souhrny', 'kalendar'].includes(new URLSearchParams(window.location.search).get('view') || '') ? 'planner' : 'projects'
   );
@@ -47,6 +51,7 @@ export const App: React.FC = () => {
   const [sections, setSections] = useState<Section[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [christmasGifts, setChristmasGifts] = useState<ChristmasGift[]>([]);
+  const [familyCookies, setFamilyCookies] = useState<FamilyCookie[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [allProjectTasks, setAllProjectTasks] = useState<Task[]>([]);
 
@@ -115,6 +120,12 @@ export const App: React.FC = () => {
     });
     return () => unsub();
   }, [currentUser]);
+
+  // Cukroví rodiny (jen když má člověk záložku – pravidla jinak čtení nepustí)
+  useEffect(() => {
+    if (!showCookies || !userProfile?.familyId) { setFamilyCookies([]); return; }
+    return subscribeFamilyCookies(userProfile.familyId, setFamilyCookies);
+  }, [showCookies, userProfile?.familyId]);
 
   // Subscribe to personal Calendar Events for current user
   useEffect(() => {
@@ -266,7 +277,7 @@ export const App: React.FC = () => {
           </div>
 
             {/* Module Switcher Tabs */}
-            <nav className={`order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid ${tabCount === 4 ? 'grid-cols-4' : tabCount === 2 ? 'grid-cols-2' : 'grid-cols-3'} sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl`}>
+            <nav className={`order-last sm:order-none w-full sm:w-auto sm:mr-auto sm:ml-8 grid ${({ 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5' } as Record<number, string>)[tabCount] || 'grid-cols-3'} sm:flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl`}>
               <button
                 onClick={navigateToProjects}
                 className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
@@ -310,6 +321,20 @@ export const App: React.FC = () => {
                     {christmasGifts.length}
                   </span>
                 )}
+              </button>
+              )}
+
+              {showCookies && (
+              <button
+                onClick={() => { setCurrentModule('cookies'); setSelectedProject(null); }}
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer min-w-0 ${
+                  currentModule === 'cookies'
+                    ? 'bg-white text-orange-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Cookie className="w-3.5 h-3.5 text-orange-500" />
+                <span>Cukroví</span>
               </button>
               )}
 
@@ -418,6 +443,8 @@ export const App: React.FC = () => {
           <FamilyPanel />
         ) : currentModule === 'christmas' && hasGifts ? (
           <ChristmasGifts gifts={christmasGifts} />
+        ) : currentModule === 'cookies' && showCookies ? (
+          <FamilyCookies cookies={familyCookies} />
         ) : currentModule === 'planner' ? (
           <PlannerCalendar
             events={calendarEvents}
@@ -443,7 +470,7 @@ export const App: React.FC = () => {
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
       <FamilyNotices onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }} />
-      <MemberIntro hasGifts={hasGifts} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
+      <MemberIntro hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">
         verze {__APP_VERSION__}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Newspaper, BellRing } from 'lucide-react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Cookie, Newspaper, BellRing } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FeedbackInbox, FeedbackSender } from './FamilyFeedback';
 import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
@@ -10,6 +10,8 @@ import {
   createFamilyMember,
   renameFamily,
   setMemberGifts,
+  setMemberCookies,
+  hasCookies,
   setMemberSummaries,
   familyNameOf,
   syncFamilyNameToTimetable,
@@ -116,6 +118,10 @@ export const FamilyPanel: React.FC = () => {
               onToggleGifts={isAdmin && m.familyRole !== 'admin'
                 ? (on) => setMemberGifts(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
                 : undefined}
+              cookies={hasCookies(m, family)}
+              onToggleCookies={isAdmin && family
+                ? (on) => setMemberCookies(family, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
+                : undefined}
               summaries={m.familyRole === 'admin' || !!family?.summariesMembers?.includes(m.uid)}
               onToggleSummaries={isAdmin && m.familyRole !== 'admin'
                 ? (on) => setMemberSummaries(familyId, m.uid, on).catch(err => alert('Změna se nepodařila: ' + err))
@@ -209,9 +215,11 @@ const MemberRow: React.FC<{
   isMe: boolean;
   gifts: boolean;
   onToggleGifts?: (on: boolean) => void;
+  cookies: boolean;
+  onToggleCookies?: (on: boolean) => void;
   summaries: boolean;
   onToggleSummaries?: (on: boolean) => void;
-}> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, summaries, onToggleSummaries }) => {
+}> = ({ member, secret, familyCode, isMe, gifts, onToggleGifts, cookies, onToggleCookies, summaries, onToggleSummaries }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
   // Admin: jméno, pod kterým ho vidí rodina (v účtu zůstává původní)
@@ -299,6 +307,12 @@ const MemberRow: React.FC<{
         <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Záložka Vánoční dárky">
           <input type="checkbox" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
           <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
+        </label>
+      )}
+      {onToggleCookies && (
+        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title={member.familyRole === 'admin' ? 'Záložka Cukroví (společná pro rodinu) – můžeš si ji vypnout' : 'Záložka Cukroví (společná pro rodinu)'}>
+          <input type="checkbox" checked={cookies} onChange={e => onToggleCookies(e.target.checked)} />
+          <Cookie className="w-3.5 h-3.5 text-orange-500" /> Cukroví
         </label>
       )}
       {onToggleSummaries && (

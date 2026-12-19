@@ -20,6 +20,7 @@ export interface UserProfile {
   introSeen?: boolean; // člen rodiny už prošel úvodním průvodcem
   familyDisplayName?: string; // jméno, pod kterým ho vidí rodina (např. domácí forma); v účtu zůstává displayName
   giftsIntroSeen?: boolean; // člen už ví, k čemu je záložka Dárky (v průvodci nebo po pozdějším povolení)
+  cookiesIntroSeen?: boolean; // člen už ví, k čemu je záložka Cukroví
   whatsNewSeen?: string; // id poslední viděné novinky („Teď umíme i tohle!“)
   // Člen rodiny: které souhrny chce a v kolik (admin má pevné časy podle svého dne)
   summarySettings?: SummarySettings;
@@ -32,6 +33,8 @@ export interface Family {
   createdAt: string;
   giftsMembers?: string[]; // členové, kterým admin zapnul záložku Dárky (admin ji má vždy)
   summariesMembers?: string[]; // členové se zapnutými souhrny dne (admin je má vždy)
+  cookiesMembers?: string[]; // členové, kterým admin zapnul záložku Cukroví (výchozí nikdo)
+  cookiesAdminOff?: boolean; // admin si záložku Cukroví vypnul (jinak ji má)
 }
 
 // Zpětná vazba člena rodiny adminovi (kolekce family_feedback)
@@ -127,6 +130,21 @@ export interface Task {
   assigneeId?: string;
   order: number;
   subtasks: Subtask[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Cukroví: společný seznam celé rodiny (kolekce family_cookies)
+export type CookieStatus = 'idea' | 'ingredients' | 'baking' | 'baked';
+
+export interface FamilyCookie {
+  id: string;
+  familyId: string;
+  title: string;            // druh cukroví (např. Vanilkové rohlíčky)
+  status: CookieStatus;     // Nápad, Suroviny máme, Pečeme, Upečeno
+  notes?: string;           // recept, odkaz, kolik plechů …
+  createdBy: string;
+  createdByName: string;
   createdAt: string;
   updatedAt: string;
 }

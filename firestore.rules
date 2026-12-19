@@ -188,6 +188,22 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.adminUid == request.auth.uid;
     }
 
+    // ---------- Cukroví (společný seznam rodiny) ----------
+    // Čte a mění kdokoliv z rodiny, komu admin záložku zapnul (admin vždy).
+    function cookiesAllowed() {
+      let fam = get(/databases/$(database)/documents/families/$(myFamilyId())).data;
+      return fam.adminUid == request.auth.uid || request.auth.uid in fam.get('cookiesMembers', []);
+    }
+
+    match /family_cookies/{id} {
+      allow read, delete: if signedIn() && resource.data.familyId == myFamilyId() && cookiesAllowed();
+      allow create: if signedIn() && request.resource.data.familyId == myFamilyId()
+        && request.resource.data.createdBy == request.auth.uid && cookiesAllowed();
+      allow update: if signedIn() && resource.data.familyId == myFamilyId()
+        && request.resource.data.familyId == resource.data.familyId
+        && request.resource.data.createdBy == resource.data.createdBy && cookiesAllowed();
+    }
+
     // ---------- Osobní data ----------
     match /calendar_events/{id} {
       allow read: if personalRead();

@@ -12,14 +12,24 @@ export interface WhatsNewEntry {
 
 // Komu se novinka ukáže:
 //   'rotation' = členům, jejichž rozvrh má hodiny střídané po týdnech (T1/T2/T3)
-export type NewsAudience = 'rotation';
+//   'cookies'  = členům, kterým admin zapnul záložku Cukroví
+export type NewsAudience = 'rotation' | 'cookies';
 
 /** Co o členovi víme pro výběr novinek */
 export interface NewsContext {
   rotation: boolean;
+  cookies: boolean;
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    id: '2026-12-19-cukrovi',
+    date: '2026-12-19',
+    audience: 'cookies',
+    items: [
+      "Nová záložka Cukroví: společný seznam celé rodiny – přidáš druh cukroví a označíš, jak jste s ním daleko (Nápad → Suroviny máme → Pečeme → Upečeno). Vidí a mění ho všichni, komu ji admin zapnul.",
+    ],
+  },
   {
     id: '2026-12-17-navic',
     date: '2026-12-17',

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Users, Bell, PartyPopper, Smartphone } from 'lucide-react';
+import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Cookie, Users, Bell, PartyPopper, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LATEST_WHATS_NEW_ID, NewsContext, unseenWhatsNew } from '../data/whatsNew';
 import { doc, getDoc } from 'firebase/firestore';
@@ -8,8 +8,8 @@ import { FamilyTimetable } from '../types';
 import { fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
 
 /** Co o členovi víme pro výběr novinek (např. jestli má v rozvrhu střídané hodiny T1/T2/T3) */
-async function loadNewsContext(uid: string): Promise<NewsContext> {
-  const ctx: NewsContext = { rotation: false };
+async function loadNewsContext(uid: string): Promise<Omit<NewsContext, 'cookies'>> {
+  const ctx: Omit<NewsContext, 'cookies'> = { rotation: false };
   try {
     const snap = await getDoc(doc(db, 'family_timetables', uid));
     const t = snap.exists() ? (snap.data() as FamilyTimetable) : null;
@@ -115,7 +115,7 @@ const InstallOffer: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 export const PLANNER_SUBTAB_EVENT = 'todoo:planner-subtab';
-export type AppModule = 'projects' | 'planner' | 'christmas' | 'family';
+export type AppModule = 'projects' | 'planner' | 'christmas' | 'cookies' | 'family';
 
 interface Step {
   icon: React.ReactNode;
@@ -132,10 +132,11 @@ interface Step {
  */
 export const MemberIntro: React.FC<{
   hasGifts: boolean;
+  hasCookies: boolean;
   hasSummaries: boolean;
   familyName?: string;
   onGoTo: (m: AppModule) => void;
-}> = ({ hasGifts, hasSummaries, familyName, onGoTo }) => {
+}> = ({ hasGifts, hasCookies, hasSummaries, familyName, onGoTo }) => {
   const { userProfile, updateMyProfile } = useAuth();
   const [step, setStep] = useState(0);
   const [closed, setClosed] = useState(false);
@@ -144,7 +145,7 @@ export const MemberIntro: React.FC<{
   const isMember = userProfile?.familyRole === 'member';
   const showTour = isMember && !userProfile?.introSeen && !closed;
   // Novinky se ukážou, až víme, které se člena týkají
-  const [newsCtx, setNewsCtx] = useState<NewsContext | null>(null);
+  const [newsCtx, setNewsCtx] = useState<Omit<NewsContext, 'cookies'> | null>(null);
   const wantsNews = isMember && !!userProfile?.introSeen && userProfile?.whatsNewSeen !== LATEST_WHATS_NEW_ID;
   useEffect(() => {
     if (!wantsNews || !userProfile?.uid || newsCtx) return;
@@ -152,7 +153,7 @@ export const MemberIntro: React.FC<{
     loadNewsContext(userProfile.uid).then(c => { if (!cancelled) setNewsCtx(c); });
     return () => { cancelled = true; };
   }, [wantsNews, userProfile?.uid, newsCtx]);
-  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, newsCtx) : [];
+  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, { ...newsCtx, cookies: hasCookies }) : [];
 
   const steps: Step[] = [
     {
@@ -190,6 +191,12 @@ export const MemberIntro: React.FC<{
       text: 'Tvůj soukromý seznam dárků. Nikdo jiný ho nevidí – ani admin.',
       module: 'christmas' as AppModule,
     }] : []),
+    ...(hasCookies ? [{
+      icon: <Cookie className="w-6 h-6 text-orange-500" />,
+      title: 'Cukroví',
+      text: 'Společný seznam cukroví celé rodiny – co upečeme a jak jsme daleko. Přidávat a měnit ho můžeš ty i ostatní.',
+      module: 'cookies' as AppModule,
+    }] : []),
     {
       icon: <Users className="w-6 h-6 text-indigo-600" />,
       title: 'Rodina',
@@ -224,7 +231,7 @@ export const MemberIntro: React.FC<{
     if (!isStandalone()) setAskInstall(true);
     // novinky z doby před příchodem do rodiny nový člen vidět nepotřebuje
     // kdo měl Dárky už v průvodci, nepotřebuje o nich později zvláštní vysvětlení
-    updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID, ...(hasGifts ? { giftsIntroSeen: true } : {}) })
+    updateMyProfile({ introSeen: true, whatsNewSeen: LATEST_WHATS_NEW_ID, ...(hasGifts ? { giftsIntroSeen: true } : {}), ...(hasCookies ? { cookiesIntroSeen: true } : {}) })
       .catch(err => console.warn(err));
   };
 
@@ -237,9 +244,20 @@ export const MemberIntro: React.FC<{
     updateMyProfile({ giftsIntroSeen: true }).catch(err => console.warn(err));
   };
 
+  // Cukroví zapnuté až po průvodci: jednou krátce vysvětlit (pokud to už neřekly novinky)
+  const [cookiesClosed, setCookiesClosed] = useState(false);
+  const showCookiesIntro = isMember && hasCookies && !!userProfile?.introSeen && !userProfile?.cookiesIntroSeen && !cookiesClosed && !askInstall;
+  const closeCookiesIntro = (open: boolean) => {
+    setCookiesClosed(true);
+    if (open) onGoTo('cookies');
+    updateMyProfile({ cookiesIntroSeen: true }).catch(err => console.warn(err));
+  };
+
   const closeNews = () => {
     setClosed(true);
-    updateMyProfile({ whatsNewSeen: LATEST_WHATS_NEW_ID }).catch(err => console.warn(err));
+    const toldCookies = news.some(n => n.audience === 'cookies');
+    if (toldCookies) setCookiesClosed(true);
+    updateMyProfile({ whatsNewSeen: LATEST_WHATS_NEW_ID, ...(toldCookies ? { cookiesIntroSeen: true } : {}) }).catch(err => console.warn(err));
   };
 
   if (askInstall) return <InstallOffer onClose={() => setAskInstall(false)} />;
@@ -305,6 +323,32 @@ export const MemberIntro: React.FC<{
           <button onClick={closeNews} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer">
             Super, díky!
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (showCookiesIntro) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto bg-white max-w-md w-full rounded-2xl shadow-2xl border-2 border-orange-200 p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-orange-50 flex items-center justify-center shrink-0">
+              <Cookie className="w-6 h-6 text-orange-500" />
+            </div>
+            <h3 className="text-base font-extrabold text-slate-900">Máš novou záložku Cukroví</h3>
+          </div>
+          <p className="text-sm text-slate-600">
+            Společný seznam cukroví celé rodiny – jaký druh upečeme a jestli je to zatím nápad, nebo už se peče či je hotovo. Vidí a mění ho všichni, komu ji admin zapnul.
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => closeCookiesIntro(false)} className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 text-sm font-bold hover:bg-slate-50 cursor-pointer">
+              Rozumím
+            </button>
+            <button onClick={() => closeCookiesIntro(true)} className="flex-1 py-2 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 cursor-pointer">
+              Ukázat Cukroví
+            </button>
+          </div>
         </div>
       </div>
     );

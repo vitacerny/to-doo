@@ -114,6 +114,20 @@ export async function setMemberGifts(familyId: string, uid: string, enabled: boo
   });
 }
 
+// ---------- Cukroví (společné pro celou rodinu; výchozí nikdo, admin ho má, dokud si ho nevypne) ----------
+
+/** Má člověk záložku Cukroví? Jen v rodině: admin, pokud si ji nevypnul; člen, když mu ji admin zapnul. */
+export const hasCookies = (p: UserProfile | null, family: Family | null) =>
+  !!p && !!family && p.familyId === family.id &&
+  (p.familyRole === 'admin' ? !family.cookiesAdminOff : !!family.cookiesMembers?.includes(p.uid));
+
+/** Admin zapne / vypne záložku Cukroví členovi, nebo sám sobě */
+export async function setMemberCookies(family: Family, uid: string, enabled: boolean): Promise<void> {
+  await updateDoc(doc(db, 'families', family.id), uid === family.adminUid
+    ? { cookiesAdminOff: !enabled }
+    : { cookiesMembers: enabled ? arrayUnion(uid) : arrayRemove(uid) });
+}
+
 // ---------- Souhrny dne pro členy (výchozí vypnuto, zapíná admin) ----------
 
 /** Má člověk zapnuté souhrny? Mimo rodinu a admin vždy, člen jen se schválením. */
