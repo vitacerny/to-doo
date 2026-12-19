@@ -10,14 +10,21 @@ interface MemberManagerProps {
 }
 
 export const MemberManager: React.FC<MemberManagerProps> = ({ project, onClose }) => {
-  const { usersList, currentUser } = useAuth();
+  const { usersList, currentUser, userProfile } = useAuth();
+  const myFamilyId = userProfile?.familyId;
   const [selectedUserUid, setSelectedUserUid] = useState('');
   const [loading, setLoading] = useState(false);
 
   // Users currently in project
   const memberUsers = usersList.filter((u) => project.members?.includes(u.uid));
-  // Users available to add
-  const availableUsers = usersList.filter((u) => !project.members?.includes(u.uid));
+  // V rodině jde přidat jen lidi z vlastní rodiny (pod jménem v rodině); účet bez rodiny vidí všechny jako dřív
+  const availableUsers = myFamilyId
+    ? usersList
+        .filter((u) => u.familyId === myFamilyId && !project.members?.includes(u.uid))
+        .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '', 'cs'))
+    : usersList.filter((u) => !project.members?.includes(u.uid));
+  // Interní e-mail člena rodiny (…@rodina.to-doo.app) nikomu nic neřekne – neukazujeme ho
+  const emailOf = (u: UserProfile) => (u.email?.endsWith('@rodina.to-doo.app') ? '' : u.email);
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,8 +75,13 @@ export const MemberManager: React.FC<MemberManagerProps> = ({ project, onClose }
         {/* Content */}
         <div className="p-6 space-y-4">
           <p className="text-xs text-slate-500">
-            Přiřaďte k projektu členy týmu, aby jim bylo možné přidělovat konkrétní úkoly.
+            {myFamilyId
+              ? 'Přidejte do projektu lidi z rodiny. Pak si úkoly můžou sami vzít („Vezmu si to“), nebo jim je přidělíte.'
+              : 'Přiřaďte k projektu členy týmu, aby jim bylo možné přidělovat konkrétní úkoly.'}
           </p>
+          {myFamilyId && availableUsers.length === 0 && (
+            <p className="text-xs text-slate-400">Všichni z rodiny už v projektu jsou.</p>
+          )}
 
           {/* Add member select/form */}
           <form onSubmit={handleAddMember} className="flex gap-2">
@@ -81,7 +93,7 @@ export const MemberManager: React.FC<MemberManagerProps> = ({ project, onClose }
               <option value="">-- Vyberte uživatele k přidání --</option>
               {availableUsers.map((u) => (
                 <option key={u.uid} value={u.uid}>
-                  {u.displayName || u.email} ({u.email})
+                  {u.displayName || u.email}{!myFamilyId && ` (${u.email})`}
                 </option>
               ))}
             </select>
@@ -126,7 +138,7 @@ export const MemberManager: React.FC<MemberManagerProps> = ({ project, onClose }
                           </span>
                         )}
                       </div>
-                      <span className="text-xs text-slate-400">{member.email}</span>
+                      {emailOf(member) && <span className="text-xs text-slate-400">{emailOf(member)}</span>}
                     </div>
                   </div>
 

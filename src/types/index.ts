@@ -127,7 +127,9 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   deadline?: string; // YYYY-MM-DD
-  assigneeId?: string;
+  assigneeId?: string; // první řešitel (starší úkoly mají jen tohle pole)
+  assigneeIds?: string[]; // kdo úkol dělá (vzal si ho sám, nebo mu ho někdo přidělil)
+  multiAssign?: boolean; // úkol si může vzít víc lidí (jinak jen jeden)
   order: number;
   subtasks: Subtask[];
   createdAt: string;
@@ -235,14 +237,22 @@ export interface CalendarEvent {
 
 // Upozornění pro člena rodiny, kterého někdo označil u akce (kolekce family_notices).
 // V appce se ukáže při nejbližším otevření, push pošle serverový běh (pushed).
+// Co se s úkolem stalo: vzal si ho / vrátil ho / přidělil ho adresátovi
+export type TaskNoticeAction = 'claimed' | 'released' | 'assigned';
+
 export interface FamilyNotice {
   id: string;
   familyId: string;
   toUid: string;
   fromUid: string;
   fromName: string;
+  // 'event' (výchozí) = označení u akce v kalendáři, 'task' = úkol v projektu
+  kind?: 'event' | 'task';
   title: string;
-  date: string;
+  date?: string; // u akce
+  projectId?: string; // u úkolu
+  projectName?: string;
+  taskAction?: TaskNoticeAction;
   startTime?: string;
   endTime?: string;
   recurring?: boolean;

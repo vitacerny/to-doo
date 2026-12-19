@@ -1,6 +1,7 @@
 import React from 'react';
 import { Task, Section } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { taskAssignees } from '../services/taskAssignService';
 import { Calendar, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
 import { format, isPast, isToday, differenceInDays } from 'date-fns';
 import { cs } from 'date-fns/locale';
@@ -111,7 +112,8 @@ export const Timeline: React.FC<TimelineProps> = ({ tasks, sections, onOpenTask 
       {/* Main Timeline List */}
       <div className="relative border-l-2 border-slate-200 ml-4 pl-6 space-y-6">
         {tasksWithDates.map((task) => {
-          const assignee = usersList.find((u) => u.uid === task.assigneeId);
+          const assignee = usersList.find((u) => u.uid === taskAssignees(task)[0]);
+          const moreAssignees = Math.max(0, taskAssignees(task).length - 1);
           const section = sections.find((s) => s.id === task.sectionId);
           const isOverdue = task.deadline && task.status !== 'done' && isPast(new Date(task.deadline)) && !isToday(new Date(task.deadline));
 
@@ -171,10 +173,10 @@ export const Timeline: React.FC<TimelineProps> = ({ tasks, sections, onOpenTask 
                       <div className="w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-[9px] uppercase font-bold">
                         {(assignee.displayName || assignee.email)[0]}
                       </div>
-                      <span>{assignee.displayName || assignee.email}</span>
+                      <span>{assignee.displayName || assignee.email}{moreAssignees > 0 && ` +${moreAssignees}`}</span>
                     </div>
                   ) : (
-                    <span className="italic text-slate-400">Nepřiřazeno</span>
+                    <span className="italic text-slate-400">Volné</span>
                   )}
                 </div>
               </div>

@@ -62,8 +62,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => { creatingFamily.current = false; });
   }, [userProfile, currentUser]);
 
-  // Sync all users for assignment
+  // Seznam účtů (členové projektů, přiřazování úkolů). Čte ho jen přihlášený, proto se načítá
+  // až po přihlášení a při každém dalším přihlášení znovu – dřív se načetl jen jednou při otevření
+  // appky, a kdo se přihlašoval na přihlašovací obrazovce, měl ho prázdný.
+  const authUid = currentUser?.uid;
   useEffect(() => {
+    if (!authUid) { setUsersList([]); return; }
     const unsub = onSnapshot(collection(db, 'users'), (snapshot) => {
       const users: UserProfile[] = [];
       snapshot.forEach((doc) => {
@@ -74,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn("Could not fetch user list (check firestore rules):", err);
     });
     return () => unsub();
-  }, []);
+  }, [authUid]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {

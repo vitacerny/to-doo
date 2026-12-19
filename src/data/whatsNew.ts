@@ -23,6 +23,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-19-ukoly',
+    date: '2026-12-19',
+    items: [
+      "Úkoly v projektech si teď můžeš sám vzít tlačítkem „Vezmu si to“ (a když to nestihneš, zase vrátit). U úkolu jde nastavit, že ho může dělat víc lidí. Autor projektu dostane upozornění, když si někdo úkol vezme, a ty ho dostaneš, když ti někdo úkol přidělí.",
+      "Opraveno: při přidávání lidí do projektu byla nabídka prázdná. Teď v ní uvidíš všechny z rodiny.",
+    ],
+  },
+  {
     id: '2026-12-19-cukrovi',
     date: '2026-12-19',
     audience: 'cookies',

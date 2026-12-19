@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Task, Section, TaskPriority, TaskStatus, Subtask } from '../types';
+import { Task, Section, TaskPriority, TaskStatus, Subtask, Project } from '../types';
+import { assigneeFields, sendTaskNotices, taskAssignees } from '../services/taskAssignService';
 import { useAuth } from '../context/AuthContext';
 import { updateTask, deleteTask } from '../services/firestoreService';
 import { 
@@ -12,23 +13,24 @@ import {
   Plus, 
   CheckCircle2, 
   Circle,
-  Tag
+  Tag,
+  Users
 } from 'lucide-react';
 
 interface TaskModalProps {
   task: Task | null;
-  projectMembers?: string[];
+  project: Project;
   sections: Section[];
   onClose: () => void;
 }
 
 export const TaskModal: React.FC<TaskModalProps> = ({ 
   task, 
-  projectMembers,
+  project,
   sections, 
   onClose 
 }) => {
-  const { usersList } = useAuth();
+  const { usersList, userProfile } = useAuth();
   
   if (!task) return null;
 
@@ -38,15 +40,27 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [deadline, setDeadline] = useState(task.deadline || '');
   const [sectionId, setSectionId] = useState(task.sectionId);
-  const [assigneeId, setAssigneeId] = useState(task.assigneeId || '');
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(taskAssignees(task));
+  const [multiAssign, setMultiAssign] = useState(!!task.multiAssign);
   const [subtasks, setSubtasks] = useState<Subtask[]>(task.subtasks || []);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Filter assignees to project members if configured, or all users
-  const assignableUsers = projectMembers && projectMembers.length > 0
-    ? usersList.filter(u => projectMembers.includes(u.uid))
-    : usersList;
+  // Řešitelé jen z členů projektu (vlastník vždy); už přiřazený zůstane v nabídce, i když z projektu odešel
+  const memberIds = new Set([project.ownerId, ...(project.members || []), ...assigneeIds]);
+  const assignableUsers = usersList
+    .filter(u => memberIds.has(u.uid))
+    .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '', 'cs'));
+
+  const toggleAssignee = (uid: string) => {
+    setAssigneeIds(prev => prev.includes(uid)
+      ? prev.filter(x => x !== uid)
+      : multiAssign ? [...prev, uid] : [uid]);
+  };
+  const changeMulti = (on: boolean) => {
+    setMultiAssign(on);
+    if (!on && assigneeIds.length > 1) setAssigneeIds(assigneeIds.slice(0, 1));
+  };
 
   const handleSave = async () => {
     if (!title.trim()) return;
@@ -59,9 +73,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         priority,
         deadline: deadline || undefined,
         sectionId,
-        assigneeId: assigneeId || undefined,
+        ...assigneeFields(assigneeIds),
+        multiAssign,
         subtasks
-      });
+      } as unknown as Partial<Task>);
+      // Komu úkol nově přidělil někdo jiný, dostane upozornění
+      const before = taskAssignees(task);
+      const added = assigneeIds.filter(id => !before.includes(id));
+      if (userProfile && added.length > 0) {
+        sendTaskNotices(userProfile, added, usersList, { title: title.trim(), project, action: 'assigned' })
+          .catch(err => console.warn('Upozornění k úkolu se nepodařilo poslat:', err));
+      }
       onClose();
     } catch (err) {
       console.error(err);
@@ -200,24 +222,40 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </select>
             </div>
 
-            {/* Assignee */}
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 mb-1.5">
-                <UserIcon className="w-3.5 h-3.5" />
-                Odpovědná osoba
-              </label>
-              <select
-                value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
-                className="w-full text-sm bg-white px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Nepřiřazeno</option>
-                {assignableUsers.map((u) => (
-                  <option key={u.uid} value={u.uid}>
-                    {u.displayName || u.email}
-                  </option>
-                ))}
-              </select>
+            {/* Řešitelé */}
+            <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                  <UserIcon className="w-3.5 h-3.5" />
+                  Kdo úkol dělá {assigneeIds.length === 0 && <span className="font-normal text-amber-700">(zatím volné – může si ho vzít kdokoliv z projektu)</span>}
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                  <input type="checkbox" checked={multiAssign} onChange={(e) => changeMulti(e.target.checked)} />
+                  <Users className="w-3.5 h-3.5 text-slate-400" />
+                  Může si ho vzít víc lidí
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {assignableUsers.map((u) => {
+                  const on = assigneeIds.includes(u.uid);
+                  return (
+                    <button
+                      key={u.uid}
+                      type="button"
+                      onClick={() => toggleAssignee(u.uid)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold transition cursor-pointer ${
+                        on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] uppercase font-bold ${on ? 'bg-white text-blue-700' : 'bg-slate-200 text-slate-600'}`}>
+                        {(u.displayName || u.email)[0]}
+                      </span>
+                      {u.displayName || u.email}{u.uid === userProfile?.uid && ' (já)'}
+                    </button>
+                  );
+                })}
+                {assignableUsers.length === 0 && <span className="text-xs text-slate-400">Projekt zatím nemá další členy.</span>}
+              </div>
             </div>
 
             {/* Deadline */}

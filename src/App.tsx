@@ -469,7 +469,10 @@ export const App: React.FC = () => {
 
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
-      <FamilyNotices onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }} />
+      <FamilyNotices
+        onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
+        onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}
+      />
       <MemberIntro hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">

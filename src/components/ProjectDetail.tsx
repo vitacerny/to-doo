@@ -172,7 +172,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
       <div className="flex-1">
         {activeTab === 'kanban' ? (
           <KanbanBoard
-            projectId={project.id}
+            project={project}
             tasks={tasks}
             sections={sections}
             onOpenTask={(task) => setSelectedTask(task)}
@@ -190,7 +190,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
       {selectedTask && (
         <TaskModal
           task={selectedTask}
-          projectMembers={project.members}
+          project={project}
           sections={sections}
           onClose={() => setSelectedTask(null)}
         />

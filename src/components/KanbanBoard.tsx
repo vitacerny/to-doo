@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Task, Section, TaskStatus } from '../types';
+import { Task, Section, TaskStatus, Project } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { taskAssignees } from '../services/taskAssignService';
 import { TaskCard } from './TaskCard';
 import { DragDropContext, Droppable, DropResult } from '@hello-pangea/dnd';
-import { Plus, Filter } from 'lucide-react';
+import { Plus, Filter, Hand } from 'lucide-react';
 import { createTask, updateTask } from '../services/firestoreService';
 
 interface KanbanBoardProps {
-  projectId: string;
+  project: Project;
   tasks: Task[];
   sections: Section[];
   onOpenTask: (task: Task) => void;
@@ -19,7 +21,7 @@ const COLUMNS: { id: TaskStatus; title: string; color: string; dotColor: string 
 ];
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({
-  projectId,
+  project,
   tasks,
   sections,
   onOpenTask
@@ -28,10 +30,18 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const [creatingInStatus, setCreatingInStatus] = useState<TaskStatus | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
 
+  const projectId = project.id;
+  const { userProfile } = useAuth();
+  // Filtr podle řešitele: všechny / jen volné (nikdo je nemá) / moje
+  const [assigneeFilter, setAssigneeFilter] = useState<'all' | 'free' | 'mine'>('all');
+  const freeCount = tasks.filter(t => t.status !== 'done' && taskAssignees(t).length === 0).length;
+
   // Filter tasks
-  const filteredTasks = selectedSectionFilter === 'all'
-    ? tasks
-    : tasks.filter(t => t.sectionId === selectedSectionFilter);
+  const filteredTasks = tasks.filter(t =>
+    (selectedSectionFilter === 'all' || t.sectionId === selectedSectionFilter) &&
+    (assigneeFilter === 'all'
+      || (assigneeFilter === 'free' && taskAssignees(t).length === 0)
+      || (assigneeFilter === 'mine' && !!userProfile && taskAssignees(t).includes(userProfile.uid))));
 
   const handleDragEnd = async (result: DropResult) => {
     const { destination, source, draggableId } = result;
@@ -89,7 +99,21 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           </select>
         </div>
 
-        <div className="text-xs text-slate-400">
+        <div className="flex items-center gap-2">
+          <Hand className="w-4 h-4 text-slate-400" />
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Řešitel:</span>
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value as 'all' | 'free' | 'mine')}
+            className="text-sm bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="all">Všechny úkoly</option>
+            <option value="free">Jen volné ({freeCount})</option>
+            <option value="mine">Jen moje</option>
+          </select>
+        </div>
+
+        <div className="text-xs text-slate-400 hidden lg:block">
           Tip: Úkoly můžete libovolně přesouvat myší mezi sloupci.
         </div>
       </div>
@@ -181,6 +205,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                             task={task}
                             index={index}
                             sectionName={sec?.name}
+                            project={project}
                             onClick={() => onOpenTask(task)}
                           />
                         );

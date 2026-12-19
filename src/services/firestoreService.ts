@@ -10,7 +10,8 @@ import {
   where,
   or,
   arrayUnion,
-  arrayRemove
+  arrayRemove,
+  deleteField
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent, DailySummary } from '../types';
@@ -136,8 +137,10 @@ export const createTask = async (task: Omit<Task, 'id' | 'createdAt' | 'updatedA
 
 export const updateTask = async (taskId: string, data: Partial<Task>) => {
   const taskRef = doc(db, 'tasks', taskId);
+  // undefined Firestore nepřijme (uložení by spadlo) – prázdné pole se z dokumentu smaže
+  const clean = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === undefined ? deleteField() : v]));
   await updateDoc(taskRef, {
-    ...data,
+    ...clean,
     updatedAt: new Date().toISOString()
   });
 };

@@ -1,4 +1,5 @@
-// Push oznámení členům rodiny, které někdo označil u akce v kalendáři (kolekce family_notices).
+// Push oznámení členům rodiny (kolekce family_notices): někdo je označil u akce v kalendáři,
+// nebo se něco stalo s úkolem v projektu (vzal si ho / vrátil ho / přidělil jim ho).
 // Spouští se každých 15 minut spolu se souhrny členů (.github/workflows/member-summaries.yml).
 // Kdo už upozornění viděl v appce (seen), push nedostane. Push služba ho podrží až 12 hodin,
 // než se zařízení připojí; upozornění starší než den se už neposílají.
@@ -23,7 +24,15 @@ for (const docSnap of snap.docs) {
     await docSnap.ref.update({ pushed: true });
     continue;
   }
-  const devices = await sendToUser(n.toUid, {
+  const isTask = n.kind === 'task';
+  const devices = await sendToUser(n.toUid, isTask ? {
+    title: n.taskAction === 'claimed' ? `${n.fromName} si vzal(a) úkol`
+      : n.taskAction === 'released' ? `${n.fromName} vrátil(a) úkol`
+      : `${n.fromName} ti přidělil(a) úkol`,
+    body: `${n.title}${n.projectName ? `\nProjekt: ${n.projectName}` : ''}`,
+    url: '/',
+    tag: `notice-${docSnap.id}`,
+  } : {
     title: `${n.fromName} tě ${n.changed ? 'přidal(a) k akci' : 'označil(a) u akce'}`,
     body: `${n.title}\n${whenText(n)}`,
     url: '/?view=kalendar',
