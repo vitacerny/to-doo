@@ -49,6 +49,7 @@ export interface FamilyFeedback {
   text: string;
   createdAt: string;
   done: boolean; // admin označil jako vyřešené
+  doneAt?: string; // kdy to vyřešil (podle toho se řadí seznam vyřešených)
 }
 
 export type SummaryType = 'morning' | 'main' | 'afternoon';

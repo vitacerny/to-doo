@@ -23,7 +23,8 @@ import {
   arrayUnion,
   arrayRemove,
   deleteDoc,
-  addDoc
+  addDoc,
+  deleteField
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Family, FamilyFeedback, FamilyMemberSecret, FeedbackKind, SummaryRequest, UserProfile } from '../types';
@@ -266,7 +267,12 @@ export function subscribeFeedbackForAdmin(adminUid: string, cb: (list: FamilyFee
 }
 
 export function setFeedbackDone(id: string, done: boolean): Promise<void> {
-  return updateDoc(doc(db, 'family_feedback', id), { done });
+  return updateDoc(doc(db, 'family_feedback', id), { done, doneAt: done ? new Date().toISOString() : deleteField() });
+}
+
+/** Vyřešeným z doby, kdy se datum vyřešení neukládalo, doplní jako datum vyřešení „teď“ */
+export function backfillFeedbackDoneAt(id: string): Promise<void> {
+  return updateDoc(doc(db, 'family_feedback', id), { doneAt: new Date().toISOString() });
 }
 
 export function deleteFeedback(id: string): Promise<void> {
