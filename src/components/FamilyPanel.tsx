@@ -257,7 +257,8 @@ const MemberRow: React.FC<{
     }
   };
   return (
-    <li className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+    <li className="py-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs font-bold uppercase shrink-0">
         {(familyNameOf(member) || '?')[0]}
       </div>
@@ -303,26 +304,8 @@ const MemberRow: React.FC<{
         )}
         {member.username && <div className="text-xs text-slate-500">jméno pro přihlášení: <span className="font-mono">{member.username}</span></div>}
       </div>
-      {onToggleGifts && (
-        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Záložka Vánoční dárky">
-          <input type="checkbox" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
-          <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
-        </label>
-      )}
-      {onToggleCookies && (
-        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title={member.familyRole === 'admin' ? 'Záložka Cukroví (společná pro rodinu) – můžeš si ji vypnout' : 'Záložka Cukroví (společná pro rodinu)'}>
-          <input type="checkbox" checked={cookies} onChange={e => onToggleCookies(e.target.checked)} />
-          <Cookie className="w-3.5 h-3.5 text-orange-500" /> Cukroví
-        </label>
-      )}
-      {onToggleSummaries && (
-        <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Souhrny dne (ranní, hlavní, odpolední)">
-          <input type="checkbox" checked={summaries} onChange={e => onToggleSummaries(e.target.checked)} />
-          <Newspaper className="w-3.5 h-3.5 text-indigo-500" /> Souhrny
-        </label>
-      )}
       {secret && (
-        <div className="flex items-center gap-1.5 text-xs">
+        <div className="flex items-center gap-1.5 text-xs pl-11 sm:pl-0">
           <KeyRound className="w-3.5 h-3.5 text-slate-400" />
           <span className="font-mono text-slate-700 min-w-[5rem]">{showPassword ? secret.password : '••••••••'}</span>
           <button
@@ -343,6 +326,38 @@ const MemberRow: React.FC<{
             {copied ? 'Zkopírováno' : 'Kopírovat přihlášení'}
           </button>
         </div>
+      )}
+      </div>
+      {(onToggleGifts || onToggleCookies || onToggleSummaries) && (
+      <div className="flex flex-wrap items-center gap-1.5 pl-11">
+        {onToggleGifts && (
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer select-none transition ${gifts ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
+            title="Záložka Vánoční dárky"
+          >
+            <input type="checkbox" className="accent-indigo-600" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
+            <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
+          </label>
+        )}
+        {onToggleCookies && (
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer select-none transition ${cookies ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
+            title={member.familyRole === 'admin' ? 'Záložka Cukroví (společná pro rodinu) – můžeš si ji vypnout' : 'Záložka Cukroví (společná pro rodinu)'}
+          >
+            <input type="checkbox" className="accent-indigo-600" checked={cookies} onChange={e => onToggleCookies(e.target.checked)} />
+            <Cookie className="w-3.5 h-3.5 text-orange-500" /> Cukroví
+          </label>
+        )}
+        {onToggleSummaries && (
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer select-none transition ${summaries ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
+            title="Souhrny dne (ranní, hlavní, odpolední)"
+          >
+            <input type="checkbox" className="accent-indigo-600" checked={summaries} onChange={e => onToggleSummaries(e.target.checked)} />
+            <Newspaper className="w-3.5 h-3.5 text-indigo-500" /> Souhrny
+          </label>
+        )}
+      </div>
       )}
     </li>
   );
