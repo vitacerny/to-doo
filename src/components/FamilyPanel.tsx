@@ -136,7 +136,7 @@ export const FamilyPanel: React.FC = () => {
 
       {isAdmin && <AddMemberForm familyId={familyId} />}
 
-      {isAdmin ? <FeedbackInbox /> : <FeedbackSender family={family} />}
+      {isAdmin ? <FeedbackInbox family={family} /> : <FeedbackSender family={family} />}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw } from 'lucide-react';
+import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Family, FamilyFeedback, FeedbackKind } from '../types';
 import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, deleteFeedback } from '../services/familyService';
@@ -93,8 +93,70 @@ export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) 
   );
 };
 
-/** Admin: přijatá zpětná vazba dole v záložce Rodina */
-export const FeedbackInbox: React.FC = () => {
+// Nevyřešené: všechny chyby před všemi nápady, v každé skupině od nejstarší po nejnovější
+const byPriority = (a: FamilyFeedback, b: FamilyFeedback) =>
+  (a.kind === 'bug' ? 0 : 1) - (b.kind === 'bug' ? 0 : 1) || a.createdAt.localeCompare(b.createdAt);
+
+const fail = (err: unknown) => alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err)));
+
+/** Admin: vlastní poznámka sám sobě (Nápad / Chyba) – uloží se jako zpětná vazba od sebe */
+const SelfNoteForm: React.FC<{ family: Family | null }> = ({ family }) => {
+  const { userProfile } = useAuth();
+  const [kind, setKind] = useState<FeedbackKind>('idea');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userProfile || !family || text.trim().length < 3) return;
+    setBusy(true);
+    try {
+      await sendFeedback(userProfile, family.adminUid, kind, text);
+      setText('');
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={save} className="space-y-2 pt-1">
+      <div className="flex gap-1.5">
+        {KINDS.map(k => (
+          <button
+            key={k.kind}
+            type="button"
+            onClick={() => setKind(k.kind)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${kind === k.kind ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+          >
+            {k.icon} {k.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2 items-start">
+        <textarea
+          rows={2}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder={kind === 'bug' ? 'Co je potřeba opravit?' : 'Co by se hodilo přidat nebo vylepšit?'}
+          className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button
+          type="submit"
+          disabled={busy || text.trim().length < 3}
+          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+        >
+          <Plus className="w-4 h-4" /> Přidat
+        </button>
+      </div>
+    </form>
+  );
+};
+
+/**
+ * Admin: zpětná vazba dole v záložce Rodina, ve třech seznamech –
+ * od členů (nahoře), vlastní poznámky (uprostřed), vyřešené (dole, od nejnovějších).
+ */
+export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) => {
   const { userProfile } = useAuth();
   const [items, setItems] = useState<FamilyFeedback[]>([]);
 
@@ -103,9 +165,10 @@ export const FeedbackInbox: React.FC = () => {
     return subscribeFeedbackForAdmin(userProfile.uid, setItems);
   }, [userProfile]);
 
-  const open = items.filter(i => !i.done);
-  const done = items.filter(i => i.done);
-  const fail = (err: unknown) => alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err)));
+  const me = userProfile?.uid;
+  const fromMembers = items.filter(i => !i.done && i.fromUid !== me).sort(byPriority);
+  const mine = items.filter(i => !i.done && i.fromUid === me).sort(byPriority);
+  const done = items.filter(i => i.done).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const Row: React.FC<{ fb: FamilyFeedback }> = ({ fb }) => {
     const cfg = KINDS.find(k => k.kind === fb.kind);
@@ -114,7 +177,7 @@ export const FeedbackInbox: React.FC = () => {
         <span className="mt-0.5">{cfg?.icon}</span>
         <div className="min-w-0 flex-1">
           <div className="text-xs text-slate-500">
-            <strong className="text-slate-700">{fb.fromName}</strong> · {cfg?.label} · {new Date(fb.createdAt).toLocaleDateString('cs-CZ')}
+            <strong className="text-slate-700">{fb.fromUid === me ? 'Já' : fb.fromName}</strong> · {cfg?.label} · {new Date(fb.createdAt).toLocaleDateString('cs-CZ')}
           </div>
           <p className={`text-sm text-slate-800 whitespace-pre-wrap break-words ${fb.done ? 'line-through' : ''}`}>{fb.text}</p>
         </div>
@@ -126,7 +189,7 @@ export const FeedbackInbox: React.FC = () => {
           {fb.done ? <RotateCcw className="w-4 h-4" /> : <Check className="w-4 h-4" />}
         </button>
         <button
-          onClick={() => window.confirm('Smazat tuto zpětnou vazbu?') && deleteFeedback(fb.id).catch(fail)}
+          onClick={() => window.confirm(fb.fromUid === me ? 'Smazat tuto poznámku?' : 'Smazat tuto zpětnou vazbu?') && deleteFeedback(fb.id).catch(fail)}
           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
           title="Smazat"
         >
@@ -137,16 +200,41 @@ export const FeedbackInbox: React.FC = () => {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-2">
-      <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-        <Inbox className="w-4 h-4 text-indigo-600" /> Zpětná vazba od členů {open.length > 0 && `(${open.length} nevyřešené)`}
-      </h2>
-      {items.length === 0 ? (
-        <p className="text-xs text-slate-400">Zatím nic nepřišlo. Členové můžou posílat nápady a chyby tady v záložce Rodina.</p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {[...open, ...done].map(fb => <Row key={fb.id} fb={fb} />)}
-        </ul>
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-2">
+        <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+          <Inbox className="w-4 h-4 text-indigo-600" /> Zpětná vazba od členů {fromMembers.length > 0 && `(${fromMembers.length} nevyřešené)`}
+        </h2>
+        {fromMembers.length === 0 ? (
+          <p className="text-xs text-slate-400">Nic nevyřešeného. Členové můžou posílat nápady a chyby tady v záložce Rodina.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {fromMembers.map(fb => <Row key={fb.id} fb={fb} />)}
+          </ul>
+        )}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-2">
+        <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+          <NotebookPen className="w-4 h-4 text-indigo-600" /> Moje poznámky {mine.length > 0 && `(${mine.length})`}
+        </h2>
+        {mine.length > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {mine.map(fb => <Row key={fb.id} fb={fb} />)}
+          </ul>
+        )}
+        <SelfNoteForm family={family} />
+      </div>
+
+      {done.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-2">
+          <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+            <CheckCheck className="w-4 h-4 text-emerald-600" /> Vyřešené ({done.length})
+          </h2>
+          <ul className="divide-y divide-slate-100">
+            {done.map(fb => <Row key={fb.id} fb={fb} />)}
+          </ul>
+        </div>
       )}
     </div>
   );
