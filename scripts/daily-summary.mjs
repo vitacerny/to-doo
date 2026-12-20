@@ -358,12 +358,18 @@ const PREP_SUBJECTS = [
 ];
 
 /** Zítřejší hodiny daného předmětu podle rozvrhu se změnami (bez změn z Bakalářů podle běžného rozvrhu) */
-function tomorrowPeriodsOf(subject) {
+function tomorrowPeriodsOf(subject, uid) {
+  // členové a účty s vlastní třídou: rozvrh jejich třídy (načtený předem, viz níže)
+  if (!hasSchool(uid)) return periodsIn(otherLessons.get(uid), subject);
   let lessons = timetable[tomorrow]?.lessons;
   if (lessons === null && app?.getEffectiveDayLessons) {
     const [y, m, d] = tomorrow.split('-').map(Number);
     lessons = app.getEffectiveDayLessons(new Date(y, m - 1, d, 12), []);
   }
+  return periodsIn(lessons, subject);
+}
+
+function periodsIn(lessons, subject) {
   if (!lessons) return [];
   return Object.entries(lessons)
     .filter(([, l]) => !GONE.has(l.status) && norm(l.lesson.subject) === subject)
@@ -372,14 +378,15 @@ function tomorrowPeriodsOf(subject) {
 }
 
 /** Odpolední souhrn (dnešní nezapsaná doučování + zítřek) */
-function buildAfternoonItems(todayData, tomorrowData, withSchool) {
+function buildAfternoonItems(todayData, tomorrowData, uid) {
+  const withSchool = hasSchool(uid) ? !membersMode : otherLessons.has(uid);
   const items = [];
 
   if (withSchool) {
     for (const ps of PREP_SUBJECTS) {
-      const periods = tomorrowPeriodsOf(ps.subject);
+      const periods = tomorrowPeriodsOf(ps.subject, uid);
       if (periods.length === 0) continue; // zítra není – vůbec nezmiňovat
-      const start = periodStart(periods[0]);
+      const start = hasSchool(uid) ? periodStart(periods[0]) : otherLessons.get(uid)?.[periods[0]]?.startTime;
       items.push({ level: 'yellow', kind: 'subject', time: start || `${periods[0]}. h`, text: `${ps.text} (${periods.map(p => `${p}.`).join(', ')} h)`, sort: start ? toMin(start) : -1 });
     }
   }
@@ -426,6 +433,30 @@ const dayLabel = (iso) => {
     .format(new Date(Date.UTC(y, m - 1, d, 12)));
 };
 
+// Odpolední souhrn: zítřejší rozvrh pro členy a účty s vlastní třídou (tělocvik, chemie).
+// Rozvrh třídy: z rozvrhů rodiny (family_timetables), jinak ze zvolené třídy v profilu.
+const otherLessons = new Map(); // uid -> { [period]: EffectiveLesson & { startTime } } | null
+if (type === 'afternoon' && app?.effectiveLessonsForClass) {
+  for (const uid of users) {
+    if (hasSchool(uid) || !summariesAllowed(uid) || membersMode !== isMember(uid)) continue;
+    if (!force && (await db.collection('daily_summaries').doc(`${uid}_${today}_${type}`).get()).exists) continue;
+    const p = profiles.get(uid);
+    const ft = (await db.collection('family_timetables').doc(uid).get()).data();
+    const ref = ft && !ft.builtIn && ft.classId ? { classId: ft.classId, className: ft.className, groups: ft.groups || [], rotation: ft.rotation }
+      : p?.schoolClass ? { classId: p.schoolClass.id, className: p.schoolClass.name, groups: p.schoolGroups || [], rotation: p.schoolRotation }
+      : null;
+    if (!ref) continue;
+    const famSpring = p?.familyId ? families.get(p.familyId)?.springBreak : p?.springBreak;
+    app.setSpringChoices?.(famSpring || {});
+    const free = app.noSchoolLabels?.(tomorrow).length;
+    const lessons = free ? {} : await app.effectiveLessonsForClass(ref, tomorrow);
+    if (lessons) {
+      otherLessons.set(uid, lessons);
+      console.log(`Zítřejší rozvrh ${ref.className} (${uid.slice(0, 6)}…): ` + Object.entries(lessons).map(([per, l]) => `${per}:${l.lesson.subject}${l.status !== 'normal' ? `(${l.status})` : ''}`).join(' '));
+    }
+  }
+}
+
 let created = 0;
 let waitMin = Infinity; // nejbližší příjezd domů, na který se ještě čeká (odpolední souhrn)
 for (const userId of users) {
@@ -454,7 +485,7 @@ for (const userId of users) {
         continue;
       }
     }
-    built = buildAfternoonItems(todayData, dataFor(userId, tomorrow), !membersMode && hasSchool(userId));
+    built = buildAfternoonItems(todayData, dataFor(userId, tomorrow), userId);
     title = `${cfg.label} – zítra ${dayLabel(tomorrow)}`;
   } else {
     built = buildDayItems(dataFor(userId, today), hasSchool(userId));

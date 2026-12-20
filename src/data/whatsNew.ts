@@ -25,6 +25,13 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-souhrn-tv-chemie',
+    date: '2026-12-20',
+    items: [
+      "Máš zapnutý odpolední souhrn a rozvrh v záložce Škola? Když máš druhý den tělocvik nebo chemii, souhrn ti to připomene – podle aktuálního rozvrhu i se suplováním.",
+    ],
+  },
+  {
     id: '2026-12-20-prepinac-tydnu',
     date: '2026-12-20',
     items: [
