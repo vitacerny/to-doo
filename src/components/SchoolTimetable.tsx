@@ -118,6 +118,16 @@ const SUBJECT_STYLES: Record<string, { bg: string; text: string; border: string 
 };
 
 
+// Krátký popisek akce celé třídy do jedné buňky rozvrhu (celý text je v nápovědě a v detailu)
+const CLASS_EVENT_SHORT: Record<string, string> = {
+  'obecná absence třídy': 'Absence třídy',
+};
+const classEventLabel = (text: string) => {
+  const short = CLASS_EVENT_SHORT[text.trim().toLowerCase()];
+  if (short) return short;
+  return text.length > 16 ? text.slice(0, 14).trimEnd() + '.' : text;
+};
+
 // Pomocná funkce pro zjištění konce vyučování v daný den (pro plánování doučování)
 export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: string } | null => {
   const dayOfWeek = getDay(date); // 0 = Ne, 1 = Po, ..., 6 = So
@@ -632,22 +642,37 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                       };
 
                       // Akce celé třídy (Obecná absence třídy, přednáška …) – zelený blok s textem z Bakalářů
+                      // Navazující hodiny se stejnou akcí (např. přednáška 1.–3. hod) = jeden blok přes všechny
                       if (status === 'class-event') {
+                        const periods = getActivePeriods();
+                        const idx = periods.findIndex(p => p.period === period.period);
+                        const sameEvent = (i: number) => {
+                          const e = periods[i] ? effective[periods[i].period] : undefined;
+                          return e?.status === 'class-event' && e.note === eff.note;
+                        };
+                        if (idx > 0 && sameEvent(idx - 1)) return null; // už je v bloku předchozí hodiny
+                        let span = 1;
+                        while (sameEvent(idx + span)) span++;
+                        const full = eff.note || 'Akce třídy';
+                        const label = classEventLabel(full);
+                        const subjects = periods.slice(idx, idx + span)
+                          .map(p => effective[p.period]?.lesson.subject).filter(Boolean).join(', ');
                         return (
                           <td
                             key={period.period}
+                            colSpan={span}
                             className="p-1 border-r border-slate-100 last:border-r-0 align-middle"
                           >
                             <div
                               onClick={openModal}
-                              className="relative h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center"
-                              title={`${eff.note || 'Akce třídy'}${activeLesson.subject ? ` (místo ${activeLesson.subject})` : ''}`}
+                              className="relative h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center overflow-hidden"
+                              title={`${full}${subjects ? ` (místo ${subjects})` : ''}`}
                             >
-                              <span className="text-[10px] font-extrabold text-emerald-800 leading-tight">
-                                {eff.note || 'Akce třídy'}
+                              <span className="w-full text-[10px] font-extrabold text-emerald-800 leading-tight break-words line-clamp-2">
+                                {span > 1 ? full : label}
                               </span>
-                              {activeLesson.subject && (
-                                <span className="text-[8px] font-semibold text-emerald-600 line-through">{activeLesson.subject}</span>
+                              {subjects && (
+                                <span className="w-full truncate text-[8px] font-semibold text-emerald-600 line-through">{subjects}</span>
                               )}
                             </div>
                           </td>
