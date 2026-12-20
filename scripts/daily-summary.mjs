@@ -351,9 +351,38 @@ function isUnrecorded(e) {
   return end <= nowMin;
 }
 
+// Předměty, na které je potřeba se den předem připravit (odpolední souhrn je zmíní, jen když zítra jsou)
+const PREP_SUBJECTS = [
+  { subject: 'TV', text: '👟 Zítra je tělocvik – nezapomeň věci na TV' },
+  { subject: 'CH', text: '🧪 Zítra je chemie' },
+];
+
+/** Zítřejší hodiny daného předmětu podle rozvrhu se změnami (bez změn z Bakalářů podle běžného rozvrhu) */
+function tomorrowPeriodsOf(subject) {
+  let lessons = timetable[tomorrow]?.lessons;
+  if (lessons === null && app?.getEffectiveDayLessons) {
+    const [y, m, d] = tomorrow.split('-').map(Number);
+    lessons = app.getEffectiveDayLessons(new Date(y, m - 1, d, 12), []);
+  }
+  if (!lessons) return [];
+  return Object.entries(lessons)
+    .filter(([, l]) => !GONE.has(l.status) && norm(l.lesson.subject) === subject)
+    .map(([p]) => Number(p))
+    .sort((a, b) => a - b);
+}
+
 /** Odpolední souhrn (dnešní nezapsaná doučování + zítřek) */
-function buildAfternoonItems(todayData, tomorrowData) {
+function buildAfternoonItems(todayData, tomorrowData, withSchool) {
   const items = [];
+
+  if (withSchool) {
+    for (const ps of PREP_SUBJECTS) {
+      const periods = tomorrowPeriodsOf(ps.subject);
+      if (periods.length === 0) continue; // zítra není – vůbec nezmiňovat
+      const start = periodStart(periods[0]);
+      items.push({ level: 'yellow', kind: 'subject', time: start || `${periods[0]}. h`, text: `${ps.text} (${periods.map(p => `${p}.`).join(', ')} h)`, sort: start ? toMin(start) : -1 });
+    }
+  }
 
   for (const e of todayData.cal.filter(isUnrecorded)) {
     items.push({ level: 'red', kind: 'tutoring', time: timeRange(e), text: `Nezapsané: ${e.title}`, sort: toMin(e.startTime) });
@@ -425,7 +454,7 @@ for (const userId of users) {
         continue;
       }
     }
-    built = buildAfternoonItems(todayData, dataFor(userId, tomorrow));
+    built = buildAfternoonItems(todayData, dataFor(userId, tomorrow), !membersMode && hasSchool(userId));
     title = `${cfg.label} – zítra ${dayLabel(tomorrow)}`;
   } else {
     built = buildDayItems(dataFor(userId, today), hasSchool(userId));
