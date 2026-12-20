@@ -594,7 +594,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                     {/* Hodiny 0 - 9 (o prázdninách a svátcích jeden blok) */}
                     {holidayDay.length > 0 ? (
                       <td colSpan={getActivePeriods().length} className="p-1 align-middle">
-                        <div className={`h-16 rounded-xl border flex flex-col items-center justify-center text-center ${holidayDay.some(h => h.kind === 'school') ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-200'}`}>
+                        <div className={`w-0 min-w-full h-16 rounded-xl border flex flex-col items-center justify-center text-center overflow-hidden ${holidayDay.some(h => h.kind === 'school') ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-200'}`}>
                           <span className={`text-lg font-extrabold uppercase tracking-widest ${holidayDay.some(h => h.kind === 'school') ? 'text-amber-700' : 'text-rose-600'}`}>
                             🌴 Prázdniny
                           </span>
@@ -665,7 +665,8 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                           >
                             <div
                               onClick={openModal}
-                              className="relative h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center overflow-hidden"
+                              // w-0 min-w-full: obsah bloku nepřispívá k šířce sloupce (tabulka by jinak sloupec rozšířila), jen ho vyplní
+                              className="relative w-0 min-w-full h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center overflow-hidden"
                               title={`${full}${subjects ? ` (místo ${subjects})` : ''}`}
                             >
                               <span className="w-full text-[10px] font-extrabold text-emerald-800 leading-tight break-words line-clamp-2">
