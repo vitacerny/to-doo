@@ -6,6 +6,7 @@ import { ProjectDetail } from './components/ProjectDetail';
 import { ChristmasGifts } from './components/ChristmasGifts';
 import { FamilyCookies } from './components/FamilyCookies';
 import { subscribeFamilyCookies } from './services/familyCookieService';
+import { currentCookieSeason, cookieSeasonOf } from './data/cookieSeason';
 import { PlannerCalendar } from './components/PlannerCalendar';
 import { MemberIntro, PLANNER_SUBTAB_EVENT } from './components/MemberIntro';
 import { FamilyNotices } from './components/FamilyNotices';
@@ -48,7 +49,9 @@ export const App: React.FC = () => {
   }, [userProfile?.familyId, userProfile?.springBreak, family?.springBreak]);
   const hasGifts = userProfile?.familyRole !== 'member' || !!family?.giftsMembers?.includes(userProfile.uid);
   // Cukroví: společné pro rodinu; člen jen když mu ho admin zapnul, admin dokud si ho nevypne
-  const showCookies = hasCookies(userProfile, family);
+  // Cukroví jen v sezóně (1. 12. – konec vánočních prázdnin); kdo ho vidí, zůstává nastavené i mimo ni
+  const cookieSeason = currentCookieSeason();
+  const showCookies = hasCookies(userProfile, family) && cookieSeason !== null;
   const tabCount = 2 + (hasGifts ? 1 : 0) + (showCookies ? 1 : 0) + (isFamily ? 1 : 0);
   const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'cookies' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
@@ -460,7 +463,7 @@ export const App: React.FC = () => {
         ) : currentModule === 'christmas' && hasGifts ? (
           <ChristmasGifts gifts={christmasGifts} />
         ) : currentModule === 'cookies' && showCookies ? (
-          <FamilyCookies cookies={familyCookies} />
+          <FamilyCookies cookies={familyCookies.filter(c => cookieSeasonOf(c) === cookieSeason)} />
         ) : currentModule === 'planner' ? (
           <PlannerCalendar
             events={calendarEvents}

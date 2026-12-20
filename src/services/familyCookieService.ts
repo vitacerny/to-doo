@@ -2,6 +2,7 @@
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { CookieStatus, FamilyCookie } from '../types';
+import { seasonForNew } from '../data/cookieSeason';
 
 export function subscribeFamilyCookies(familyId: string, cb: (list: FamilyCookie[]) => void) {
   return onSnapshot(
@@ -28,6 +29,7 @@ export async function createFamilyCookie(data: {
     createdByName: data.createdByName,
     createdAt: now,
     updatedAt: now,
+    season: seasonForNew(),
   });
 }
 

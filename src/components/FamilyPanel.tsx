@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Cookie, Newspaper, BellRing, LogIn, CircleDashed } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FeedbackInbox, FeedbackSender } from './FamilyFeedback';
+import { CookieArchive } from './CookieArchive';
 import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
 import {
   subscribeFamily,
@@ -143,6 +144,8 @@ export const FamilyPanel: React.FC = () => {
       </div>
 
       {isAdmin && <AddMemberForm familyId={familyId} />}
+
+      {isAdmin && <CookieArchive familyId={familyId} />}
 
       {isAdmin ? <FeedbackInbox family={family} /> : <FeedbackSender family={family} />}
     </div>
@@ -371,7 +374,7 @@ const MemberRow: React.FC<{
         {onToggleCookies && (
           <label
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer select-none transition ${cookies ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
-            title={member.familyRole === 'admin' ? 'Záložka Cukroví (společná pro rodinu) – můžeš si ji vypnout' : 'Záložka Cukroví (společná pro rodinu)'}
+            title={(member.familyRole === 'admin' ? 'Záložka Cukroví (společná pro rodinu) – můžeš si ji vypnout' : 'Záložka Cukroví (společná pro rodinu)') + '. Je vidět od 1. 12. do konce vánočních prázdnin.'}
           >
             <input type="checkbox" className="accent-indigo-600" checked={cookies} onChange={e => onToggleCookies(e.target.checked)} />
             <Cookie className="w-3.5 h-3.5 text-orange-500" /> Cukroví

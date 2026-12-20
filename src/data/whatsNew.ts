@@ -25,6 +25,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-cukrovi-sezona',
+    date: '2026-12-20',
+    audience: 'cookies',
+    items: [
+      "Záložka Cukroví je sezónní: po vánočních prázdninách zmizí a 1. 12. se zase objeví – s novým, prázdným seznamem. Letošní seznam se neztratí, admin ho má uložený.",
+    ],
+  },
+  {
     id: '2026-12-20-odpovedi-na-zpetnou-vazbu',
     date: '2026-12-20',
     items: [

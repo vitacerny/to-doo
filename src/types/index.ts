@@ -191,6 +191,7 @@ export interface FamilyCookie {
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+  season?: string;          // Vánoce kterého roku ('2026'); starší záznamy ho nemají (podle createdAt)
 }
 
 export type GiftStatus = 'idea' | 'to_buy' | 'bought' | 'wrapped';

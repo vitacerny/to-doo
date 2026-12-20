@@ -113,6 +113,15 @@ export function stateHolidayName(date: string): string | null {
 }
 
 /** Školní rok, do kterého datum patří ('2026/2027' od září 2026 do srpna 2027) */
+/** Poslední den vánočních prázdnin, které začínají v prosinci daného roku (neznámý rok: první neděle od 2. 1.) */
+export function christmasBreakEnd(decYear: number): string {
+  const p = SCHOOL_YEARS[`${decYear}/${decYear + 1}`]?.periods.find(x => x.name === 'Vánoční prázdniny');
+  if (p) return p.end;
+  let d = `${decYear + 1}-01-02`;
+  while (parse(d).getDay() !== 0) d = addDaysIso(d, 1);
+  return d;
+}
+
 export const schoolYearOf = (date: string) => {
   const [y, m] = date.split('-').map(Number);
   return m >= 9 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
