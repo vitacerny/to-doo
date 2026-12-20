@@ -54,6 +54,21 @@ export interface Family {
 // Zpětná vazba člena rodiny adminovi (kolekce family_feedback)
 export type FeedbackKind = 'idea' | 'bug';
 export type FeedbackPriority = 1 | 2 | 3; // 1 = nejvyšší (u chyby „Hoří to“)
+// Zpráva ve vlákně zpětné vazby: otázka admina, odpověď člena, nebo vysvětlení admina, proč se nic měnit nebude
+export interface FeedbackMessage {
+  by: 'admin' | 'member';
+  type: 'question' | 'answer' | 'explanation';
+  text: string;
+  at: string;
+}
+// Co se má členovi ukázat dole v záložce Rodina (vysvětlení / vyřešeno). Zmizí týden po `at`;
+// když člen appku za ten týden neotevřel, tak 24 h od prvního otevření (`firstSeenAt`).
+export interface FeedbackMemberNotice {
+  type: 'explanation' | 'resolved';
+  at: string;
+  firstSeenAt?: string;
+  popupShown?: boolean; // okno „Vyřešeno“ už člen viděl
+}
 export interface FamilyFeedback {
   id: string;
   familyId: string;
@@ -67,6 +82,15 @@ export interface FamilyFeedback {
   createdAt: string;
   done: boolean; // admin označil jako vyřešené
   doneAt?: string; // kdy to vyřešil (podle toho se řadí seznam vyřešených)
+  rejected?: boolean; // admin vysvětlil, proč se to dělat nebude (done = true)
+  thread?: FeedbackMessage[];
+  awaitingAnswer?: boolean; // admin položil otázku a člen ještě neodpověděl
+  resolutionNote?: string; // co se změnilo (admin při označení jako vyřešené, nepovinné)
+  memberNotice?: FeedbackMemberNotice;
+  memberReaction?: 'fixed' | 'unchanged' | 'other'; // člen po vyřešení: už v pořádku / nic se nezměnilo / jiný problém
+  reactionAt?: string;
+  reopenedByMember?: boolean; // člen hlásí „Nic se nezměnilo“ – vráceno mezi nevyřešené
+  relatedTo?: string; // „Jiný problém“: navazuje na tuto zpětnou vazbu
 }
 
 export type SummaryType = 'morning' | 'main' | 'afternoon';
@@ -267,7 +291,9 @@ export interface FamilyNotice {
   fromUid: string;
   fromName: string;
   // 'event' (výchozí) = označení u akce v kalendáři, 'task' = úkol v projektu
-  kind?: 'event' | 'task';
+  kind?: 'event' | 'task' | 'feedback';
+  feedbackType?: 'question' | 'explanation' | 'resolved'; // u zpětné vazby
+  feedbackId?: string;
   title: string;
   date?: string; // u akce
   projectId?: string; // u úkolu

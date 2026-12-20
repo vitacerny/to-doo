@@ -25,7 +25,13 @@ for (const docSnap of snap.docs) {
     continue;
   }
   const isTask = n.kind === 'task';
-  const devices = await sendToUser(n.toUid, isTask ? {
+  const fbTitle = { question: `${n.fromName} se ptá k tvé zpětné vazbě`, explanation: `${n.fromName} odpověděl(a) na tvou zpětnou vazbu`, resolved: 'Vyřešeno! Zkus to prosím' };
+  const devices = await sendToUser(n.toUid, n.kind === 'feedback' ? {
+    title: fbTitle[n.feedbackType] || 'Novinka u tvé zpětné vazby',
+    body: n.title,
+    url: '/?view=rodina',
+    tag: `notice-${docSnap.id}`,
+  } : isTask ? {
     title: n.taskAction === 'claimed' ? `${n.fromName} si vzal(a) úkol`
       : n.taskAction === 'released' ? `${n.fromName} vrátil(a) úkol`
       : `${n.fromName} ti přidělil(a) úkol`,

@@ -142,7 +142,9 @@ export const MemberIntro: React.FC<{
   hasSummaries: boolean;
   familyName?: string;
   onGoTo: (m: AppModule) => void;
-}> = ({ hasGifts, hasCookies, hasSummaries, familyName, onGoTo }) => {
+  /** Ukazuje (nebo ještě načítá) průvodce / novinky – další okna (např. „Vyřešeno“) mají počkat */
+  onBusyChange?: (busy: boolean) => void;
+}> = ({ hasGifts, hasCookies, hasSummaries, familyName, onGoTo, onBusyChange }) => {
   const { userProfile, updateMyProfile } = useAuth();
   const [step, setStep] = useState(0);
   const [closed, setClosed] = useState(false);
@@ -258,6 +260,10 @@ export const MemberIntro: React.FC<{
     if (open) onGoTo('cookies');
     updateMyProfile({ cookiesIntroSeen: true }).catch(err => console.warn(err));
   };
+
+  const busy = !userProfile || askInstall || showTour || showGiftsIntro || showCookiesIntro
+    || (wantsNews && !closed && (!newsCtx || news.length > 0));
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
   const closeNews = () => {
     setClosed(true);

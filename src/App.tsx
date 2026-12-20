@@ -12,6 +12,7 @@ import { FamilyNotices } from './components/FamilyNotices';
 import { RotationPrompt } from './components/RotationPrompt';
 import { HolidayPrompts } from './components/HolidayPrompts';
 import { LibraryPrompts, OPEN_TUTORING_CANCEL_EVENT } from './components/LibraryPrompts';
+import { FeedbackUpdates } from './components/FamilyFeedback';
 import { setSpringChoices } from './data/schoolHolidays';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries, hasCookies } from './services/familyService';
@@ -51,7 +52,9 @@ export const App: React.FC = () => {
   const tabCount = 2 + (hasGifts ? 1 : 0) + (showCookies ? 1 : 0) + (isFamily ? 1 : 0);
   const [currentModule, setCurrentModule] = useState<'projects' | 'planner' | 'christmas' | 'cookies' | 'family'>(() =>
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
-    ['souhrny', 'kalendar'].includes(new URLSearchParams(window.location.search).get('view') || '') ? 'planner' : 'projects'
+    // (?view=rodina) záložku Rodina – odpovědi na zpětnou vazbu
+    ['souhrny', 'kalendar'].includes(new URLSearchParams(window.location.search).get('view') || '') ? 'planner'
+      : new URLSearchParams(window.location.search).get('view') === 'rodina' ? 'family' : 'projects'
   );
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -63,6 +66,7 @@ export const App: React.FC = () => {
   // Okna k hodinám (knihovna, prázdniny) až po prvním načtení ze serveru – v paměti zařízení můžou být
   // hodiny, které už se mezitím vyřešily na jiném zařízení
   const [eventsSynced, setEventsSynced] = useState(false);
+  const [introBusy, setIntroBusy] = useState(true); // průvodce / novinky – okno „Vyřešeno“ počká
   const [allProjectTasks, setAllProjectTasks] = useState<Task[]>([]);
 
   // Poslední chyba synchronizace s databází (zobrazí se jako lišta pod hlavičkou)
@@ -491,7 +495,8 @@ export const App: React.FC = () => {
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}
       />
-      <MemberIntro hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} />
+      <MemberIntro hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} onBusyChange={setIntroBusy} />
+      <FeedbackUpdates blocked={introBusy} onOpenFamily={() => setCurrentModule('family')} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">
         verze {__APP_VERSION__}

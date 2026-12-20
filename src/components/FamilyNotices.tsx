@@ -30,7 +30,8 @@ export const FamilyNotices: React.FC<{ onOpenPlanner: () => void; onOpenProject:
 
   useEffect(() => {
     if (!uid) { setNotices([]); return; }
-    return subscribeMyNotices(uid, setNotices);
+    // Upozornění ke zpětné vazbě se ukazují v záložce Rodina (FeedbackUpdates), tady ne
+    return subscribeMyNotices(uid, list => setNotices(list.filter(n => n.kind !== 'feedback')));
   }, [uid]);
 
   if (notices.length === 0) return null;

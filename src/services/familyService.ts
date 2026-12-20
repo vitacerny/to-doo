@@ -247,7 +247,7 @@ export async function createFamilyMember(
 // ---------- Zpětná vazba od členů (kolekce family_feedback) ----------
 // Člen pošle nápad nebo chybu svému adminovi; admin ji vidí dole v záložce Rodina.
 
-export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKind, text: string, priority: FeedbackPriority): Promise<unknown> {
+export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKind, text: string, priority: FeedbackPriority, relatedTo?: string): Promise<unknown> {
   if (!p.familyId) return Promise.resolve();
   const fb: Omit<FamilyFeedback, 'id'> = {
     familyId: p.familyId,
@@ -258,7 +258,8 @@ export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKin
     priority,
     text: text.trim(),
     createdAt: new Date().toISOString(),
-    done: false
+    done: false,
+    ...(relatedTo ? { relatedTo } : {})
   };
   return addDoc(collection(db, 'family_feedback'), fb);
 }

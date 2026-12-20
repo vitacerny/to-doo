@@ -183,11 +183,25 @@ service cloud.firestore {
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.familyId == myFamilyId()
         && request.resource.data.adminUid == get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.adminUid;
+      // Admin: vyřešení, priorita, pořadí, typ, otázky / vysvětlení a poznámka k vyřešení
       allow update: if signedIn() && resource.data.adminUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneAt', 'priority', 'order', 'kind'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneAt', 'priority', 'order', 'kind',
+             'rejected', 'thread', 'awaitingAnswer', 'resolutionNote', 'memberNotice', 'memberReaction', 'reactionAt', 'reopenedByMember'])
         && request.resource.data.get('priority', 2) in [1, 2, 3]
         && request.resource.data.kind in ['idea', 'bug']
         && request.resource.data.get('order', 0) is number;
+      // Člen (autor): odpověď na otázku admina, zobrazení vyřešení / vysvětlení a reakce na vyřešení
+      // („Nic se nezměnilo“ vrátí zpětnou vazbu mezi nevyřešené s nejvyšší prioritou)
+      allow update: if signedIn() && resource.data.fromUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['thread', 'awaitingAnswer', 'memberNotice',
+             'memberReaction', 'reactionAt', 'done', 'doneAt', 'priority', 'reopenedByMember'])
+        && (!('thread' in request.resource.data.diff(resource.data).affectedKeys())
+            || (resource.data.get('awaitingAnswer', false) == true
+                && request.resource.data.awaitingAnswer == false
+                && request.resource.data.thread.size() == resource.data.get('thread', []).size() + 1))
+        && (!('done' in request.resource.data.diff(resource.data).affectedKeys())
+            || (resource.data.done == true && request.resource.data.done == false
+                && request.resource.data.priority == 1 && request.resource.data.reopenedByMember == true));
       allow delete: if signedIn() && resource.data.adminUid == request.auth.uid;
     }
 

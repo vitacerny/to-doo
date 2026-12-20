@@ -25,6 +25,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-odpovedi-na-zpetnou-vazbu',
+    date: '2026-12-20',
+    items: [
+      "Admin ti teď může na zpětnou vazbu odpovědět – zeptat se na podrobnosti (odpovíš mu přímo v záložce Rodina dole), nebo vysvětlit, proč se něco měnit nebude. Přijde ti k tomu upozornění.",
+      "Když admin tvou zpětnou vazbu vyřeší, appka ti to oznámí i s tím, co se změnilo. Pak to prosím vyzkoušej a v záložce Rodina dej vědět: Už v pořádku, Nic se nezměnilo, nebo Jiný problém.",
+    ],
+  },
+  {
     id: '2026-12-21-priorita-zpetne-vazby',
     date: '2026-12-21',
     items: [
