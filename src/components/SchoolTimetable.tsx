@@ -356,51 +356,6 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
           </p>
         </div>
 
-        {/* Týdenní navigace & Informace o sudém / lichém týdnu */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl">
-            <button
-              onClick={handlePrevWeek}
-              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer"
-              title="Předchozí týden"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handleCurrentWeek}
-              title={weekDiff === 0 ? 'Aktuální týden' : 'Kliknutím se vrátíte na tento týden'}
-              className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                weekDiff === 0
-                  ? 'bg-white text-indigo-700 shadow-2xs'
-                  : 'text-slate-700 hover:bg-white'
-              }`}
-            >
-              {getWeekButtonLabel(weekDiff)}
-            </button>
-            <button
-              onClick={handleNextWeek}
-              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer"
-              title="Další týden"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Badge sudý / lichý týden */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold text-xs shadow-xs bg-white border-slate-200">
-            <CalendarIcon className="w-3.5 h-3.5 text-indigo-600" />
-            <span className="text-slate-700">
-              {format(weekStart, 'd. M.', { locale: cs })} – {format(weekEnd, 'd. M. yyyy', { locale: cs })}
-            </span>
-            <span className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-              isEvenWeek 
-                ? 'bg-blue-100 text-blue-800 border border-blue-200' 
-                : 'bg-amber-100 text-amber-800 border border-amber-200'
-            }`}>
-              {isEvenWeek ? 'Sudý týden (S)' : 'Lichý týden (L)'}
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* Střídání hodin po týdnech (T1/T2/T3) – zjišťuje se i ze změn („navíc“) */}
@@ -432,10 +387,10 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
               </div>
               <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
                 <span>
-                  Platnost pro:{' '}
+                  Platnost do:{' '}
                   <strong>
                     {substitutionData?.days?.length
-                      ? substitutionData.days.map(d => d.date).filter(Boolean).join(', ')
+                      ? [...substitutionData.days].map(d => d.date).filter(Boolean).sort((x, y) => czDayKey(x) - czDayKey(y)).pop()
                       : 'Načítání...'}
                   </strong>
                 </span>
@@ -551,6 +506,52 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
         </div>
       </div>
       )}
+
+      {/* Týdenní navigace & sudý / lichý týden – hned nad rozvrhem */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center bg-slate-100 p-1 rounded-xl">
+          <button
+            onClick={handlePrevWeek}
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer"
+            title="Předchozí týden"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleCurrentWeek}
+            title={weekDiff === 0 ? 'Aktuální týden' : 'Kliknutím se vrátíte na tento týden'}
+            className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+              weekDiff === 0
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            {getWeekButtonLabel(weekDiff)}
+          </button>
+          <button
+            onClick={handleNextWeek}
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition cursor-pointer"
+            title="Další týden"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Badge sudý / lichý týden */}
+        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-bold text-xs shadow-xs bg-white border-slate-200">
+          <CalendarIcon className="w-3.5 h-3.5 text-indigo-600" />
+          <span className="text-slate-700">
+            {format(weekStart, 'd. M.', { locale: cs })} – {format(weekEnd, 'd. M. yyyy', { locale: cs })}
+          </span>
+          <span className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+            isEvenWeek 
+              ? 'bg-blue-100 text-blue-800 border border-blue-200' 
+              : 'bg-amber-100 text-amber-800 border border-amber-200'
+          }`}>
+            {isEvenWeek ? 'Sudý týden (S)' : 'Lichý týden (L)'}
+          </span>
+        </div>
+      </div>
 
       {/* ROZVRHOVÁ TABULKA */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">

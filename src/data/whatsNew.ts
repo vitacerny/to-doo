@@ -25,6 +25,13 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-prepinac-tydnu',
+    date: '2026-12-20',
+    items: [
+      "V rozvrhu je přepínač týdnů teď hned nad tabulkou, ne až nad suplováním. U suplování se místo výčtu dnů ukazuje jen, do kdy platí.",
+    ],
+  },
+  {
     id: '2026-12-20-cukrovi-sezona',
     date: '2026-12-20',
     audience: 'cookies',
