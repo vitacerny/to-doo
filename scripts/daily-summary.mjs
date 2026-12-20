@@ -36,7 +36,7 @@ const TYPES = {
 };
 
 /** Do kdy má smysl souhrn doručit jako oznámení (minuty od půlnoci, pražský čas) */
-const PUSH_DEADLINE = { morning: 7 * 60 + 20, main: 13 * 60 + 40, afternoon: 20 * 60 };
+const PUSH_DEADLINE = { morning: 7 * 60 + 20, main: 13 * 60 + 40, afternoon: 21 * 60 };
 
 /** Doba cesty autobusem domů (odjezd 17:15 -> doma 18:00) */
 const BUS_RIDE_MIN = 45;
@@ -446,9 +446,11 @@ for (const userId of users) {
     : type === 'main' ? 'Dnes nemáš nic v plánu 🙂'
     : 'Na zítra nic nachystávat nemusíš 🙂';
   // Oznámení se doručí, jakmile bude zařízení online – nejpozději do termínu (ranní 7:20,
-  // hlavní 13:40, odpolední 20:00; člen s pozdějším vlastním časem má hodinu). Po termínu se
+  // hlavní 13:40, odpolední 21:00; člen s pozdějším vlastním časem má hodinu). Po termínu se
   // souhrn jen uloží do appky.
   let deadline = PUSH_DEADLINE[type];
+  // Odpolední souhrn vzniká, až dorazím domů – i při pozdním příjezdu má aspoň hodinu na doručení
+  if (type === 'afternoon' && !membersMode) deadline = Math.max(deadline, nowMin + 60);
   if (membersMode) {
     const t = profiles.get(userId)?.summarySettings?.[type]?.time;
     if (t) deadline = Math.max(deadline, toMin(t) + 60);
