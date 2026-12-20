@@ -28,6 +28,7 @@ export interface SchoolSubstitutionChange {
   linkedDate?: string; // u přesunu/výměny: datum protější hodiny (D.M.YYYY)
   linkedPeriod?: number; // u přesunu/výměny: protější hodina
   date?: string; // datum, kterého se změna týká (D.M.YYYY)
+  periodTo?: number; // u akce celé třídy přes víc hodin: poslední hodina rozsahu („4. - 9. hod“)
 }
 
 export interface DailySubstitutionResult {
@@ -76,6 +77,8 @@ function classifyChange(changeType: string): ChangeKind {
  */
 export function isChangeForUser(change: SchoolSubstitutionChange): boolean {
   if (change.kind === 'class-event') return true; // týká se celé třídy
+  // Hodina navíc bez skupiny (např. třídnická hodina TH) je pro celou třídu, i když předmět v rozvrhu není
+  if (change.kind === 'extra' && !(change.group || '').trim()) return true;
   const tokens = (change.group || '')
     .split(/[\s,]+/)
     .map(t => t.trim())
@@ -154,7 +157,8 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
           for (let p = from; p <= Math.min(to, 12); p++) {
             classChanges.push({
               period: p,
-              periodTime: `${p}. hod`,
+              periodTime: to > from ? `${from}. - ${to}. hod` : `${p}. hod`,
+              ...(to > from ? { periodTo: to } : {}),
               subject: '',
               group: '',
               room: '',
@@ -779,7 +783,23 @@ export function getChangesForDate(
 /**
  * Změny pro přehled: odchozí řádek se skryje, pokud je ve stejný den odpovídající příchozí řádek.
  */
+/** Akce celé třídy znamená, že se v té hodině vůbec neučí („Výuka zrušena“) */
+export const isTeachingCancelledEvent = (ch?: SchoolSubstitutionChange) =>
+  ch?.kind === 'class-event' && /zrušen|odpad/i.test(ch.changeType);
+
+/** Hodina, ve které žák není ve škole (odpadla, přesunuta pryč, výuka zrušena) */
+export const isNoLessonPeriod = (eff: EffectiveLesson) =>
+  eff.status === 'cancelled' || eff.status === 'moved-out' ||
+  (eff.status === 'class-event' && isTeachingCancelledEvent(eff.change));
+
+/** Popisek hodiny u změny: „3. hod“ nebo u akce přes víc hodin „4. - 9. hod“ */
+export const changePeriodLabel = (ch: SchoolSubstitutionChange) =>
+  ch.periodTo && ch.periodTo > ch.period ? `${ch.period}. - ${ch.periodTo}. hod` : `${ch.period}. hod`;
+
 export function getDisplayChanges(changes: SchoolSubstitutionChange[]): SchoolSubstitutionChange[] {
+  // akce celé třídy přes víc hodin = jeden řádek („4. - 9. hod Výuka zrušena“)
+  changes = changes.filter(ch => !(ch.kind === 'class-event' && ch.periodTo && changes.some(o =>
+    o !== ch && o.kind === 'class-event' && o.changeType === ch.changeType && o.periodTo === ch.periodTo && o.period < ch.period)));
   return changes.filter(out => {
     if (out.direction !== 'out') return true;
     if (isOtherDay(out)) return true;

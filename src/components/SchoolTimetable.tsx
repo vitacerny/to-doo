@@ -38,7 +38,7 @@ import {
   updateSchoolEvent, 
   deleteSchoolEvent 
 } from '../services/firestoreService';
-import { 
+import { isNoLessonPeriod, isTeachingCancelledEvent, changePeriodLabel, 
   fetchMultiDaySuplovani,
   getCachedSuplovani,
   MultiDaySubstitutionResult,
@@ -144,7 +144,7 @@ export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: s
 
   let maxPeriod = -1;
   for (const [periodStr, eff] of Object.entries(effective)) {
-    if (eff.status === 'cancelled' || eff.status === 'moved-out') continue;
+    if (isNoLessonPeriod(eff)) continue;
     const pNum = Number(periodStr);
     if (pNum > maxPeriod) maxPeriod = pNum;
   }
@@ -488,17 +488,20 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                   <div className="flex flex-wrap gap-2">
                     {displayChanges.map((ch, idx) => {
                       const isCancelled = ch.kind === 'cancel';
+                      const isClassEvent = ch.kind === 'class-event';
                       return (
                         <div 
                           key={idx}
                           className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
                             isCancelled 
                               ? 'bg-red-50 border-red-200 text-red-900' 
+                              : isClassEvent
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                               : 'bg-amber-50 border-amber-200 text-amber-900'
                           }`}
                         >
-                          <span className={`w-2 h-2 rounded-full ${isCancelled ? 'bg-red-500' : 'bg-amber-500'}`} />
-                          <span className="font-extrabold">{ch.period}. hod</span>
+                          <span className={`w-2 h-2 rounded-full ${isCancelled ? 'bg-red-500' : isClassEvent ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                          <span className="font-extrabold">{changePeriodLabel(ch)}</span>
                           <span className="px-1.5 py-0.5 rounded bg-white font-bold text-slate-800 shadow-2xs">
                             {describeChange(ch)}
                           </span>
@@ -655,6 +658,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                         while (sameEvent(idx + span)) span++;
                         const full = eff.note || 'Akce třídy';
                         const label = classEventLabel(full);
+                        const noTeaching = isTeachingCancelledEvent(eff.change); // „Výuka zrušena“ = jiný (světlejší, čárkovaný) odstín zelené
                         const subjects = periods.slice(idx, idx + span)
                           .map(p => effective[p.period]?.lesson.subject).filter(Boolean).join(', ');
                         return (
@@ -666,14 +670,14 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                             <div
                               onClick={openModal}
                               // w-0 min-w-full: obsah bloku nepřispívá k šířce sloupce (tabulka by jinak sloupec rozšířila), jen ho vyplní
-                              className="relative w-0 min-w-full h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center overflow-hidden"
+                              className={`relative w-0 min-w-full h-16 p-1 rounded-xl border transition cursor-pointer flex flex-col items-center justify-center text-center overflow-hidden ${noTeaching ? 'border-dashed border-teal-300 bg-teal-50 hover:bg-teal-100/70' : 'border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100'}`}
                               title={`${full}${subjects ? ` (místo ${subjects})` : ''}`}
                             >
-                              <span className="w-full text-[10px] font-extrabold text-emerald-800 leading-tight break-words line-clamp-2">
+                              <span className={`w-full text-[10px] font-extrabold leading-tight break-words line-clamp-2 ${noTeaching ? 'text-teal-700' : 'text-emerald-800'}`}>
                                 {span > 1 ? full : label}
                               </span>
                               {subjects && (
-                                <span className="w-full truncate text-[8px] font-semibold text-emerald-600 line-through">{subjects}</span>
+                                <span className={`w-full truncate text-[8px] font-semibold line-through ${noTeaching ? 'text-teal-500' : 'text-emerald-600'}`}>{subjects}</span>
                               )}
                             </div>
                           </td>

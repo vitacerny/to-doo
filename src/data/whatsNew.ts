@@ -23,6 +23,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-21-rozvrh-navic',
+    date: '2026-12-21',
+    items: [
+      "Hodina navíc pro celou třídu (např. třídnická hodina místo odpadlé) se v rozvrhu ukáže místo odpadlé hodiny.",
+      "„Výuka zrušena“ na víc hodin je v rozvrhu jeden blok a ve změnách jeden řádek (např. „4. - 9. hod Výuka zrušena“); odjezd domů a doučování počítají s dřívějším koncem školy.",
+    ],
+  },
+  {
     id: '2026-12-20-rozvrh-volno',
     date: '2026-12-20',
     items: [

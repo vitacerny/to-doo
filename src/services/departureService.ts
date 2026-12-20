@@ -10,6 +10,7 @@ import {
   getCachedSuplovani,
   getChangesForDate,
   getEffectiveDayLessons,
+  isNoLessonPeriod,
   SchoolSubstitutionChange
 } from './suplovaniService';
 import { noSchoolLabels } from '../data/schoolHolidays';
@@ -80,7 +81,7 @@ function getSchoolActivity(isoDate: string, changes: SchoolSubstitutionChange[])
 
   const effective = getEffectiveDayLessons(date, changes);
   const periods = Object.entries(effective)
-    .filter(([, l]) => l.status !== 'cancelled' && l.status !== 'moved-out')
+    .filter(([, l]) => !isNoLessonPeriod(l))
     .map(([p]) => Number(p));
   if (periods.length === 0) return null;
 
