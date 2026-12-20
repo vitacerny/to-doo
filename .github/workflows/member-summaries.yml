@@ -18,6 +18,11 @@ concurrency:
   group: member-summaries
   cancel-in-progress: false
 
+
+permissions:
+  contents: read
+  actions: write # pojistka: spuštění souhrnů dne, když chybí (gh workflow run)
+
 jobs:
   summaries:
     runs-on: ubuntu-latest
@@ -72,3 +77,19 @@ jobs:
           for TYPE in morning main afternoon; do
             node daily-summary.mjs --type "$TYPE" --members || echo "Souhrn $TYPE skončil s chybou."
           done
+
+      # Pojistka pro souhrny dne: když spouštěč (cron-job.org) selže nebo se přetrhne řetěz odpoledních
+      # běhů a souhrn chybí, spustí ho znovu (jen když žádný běh souhrnů zrovna neběží)
+      - name: Hlídání souhrnů dne
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ACTIVE=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow=summaries.yml -L 20 --json status --jq '[.[] | select(.status != "completed")] | length' || echo "?")
+          if [ "$ACTIVE" != "0" ]; then echo "Souhrny dne: běží $ACTIVE běh(ů) – nic nespouštím."; exit 0; fi
+          NEED=$(node summary-watchdog.mjs | tee /dev/stderr | sed -n 's/^DISPATCH=//p')
+          if [ -n "$NEED" ]; then
+            gh workflow run summaries.yml --repo "$GITHUB_REPOSITORY" --ref main -f type="$NEED" -f force=false && echo "Spuštěno: $NEED"
+          fi
