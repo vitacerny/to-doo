@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus, GripVertical, ArrowLeftRight, MessageCircle, PartyPopper, HelpCircle, Info } from 'lucide-react';
+import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus, GripVertical, ArrowLeftRight, MessageCircle, PartyPopper, HelpCircle, Info, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Family, FamilyFeedback, FeedbackKind, FeedbackPriority } from '../types';
 import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, setFeedbackPriority, updateFeedback, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
@@ -435,6 +435,26 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
   const doneKey = (i: FamilyFeedback) => i.doneAt || '9999';
   const done = items.filter(i => i.done).sort((a, b) => doneKey(b).localeCompare(doneKey(a)) || b.createdAt.localeCompare(a.createdAt));
 
+  // Každý seznam ukazuje jen prvních pár položek, zbytek jde rozbalit
+  const VISIBLE = 3;
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const visible = (key: string, list: FamilyFeedback[]) => {
+    if (expanded[key] || list.length <= VISIBLE) return list;
+    // otevřený panel (odpověď / vyřešení) nesmí zmizet v zabalené části
+    const idx = panel ? list.findIndex(i => i.id === panel.id) : -1;
+    return idx >= VISIBLE ? list.slice(0, idx + 1) : list.slice(0, VISIBLE);
+  };
+  const toggleMore = (key: string, list: FamilyFeedback[]) => list.length > VISIBLE && (
+    <button
+      onClick={() => setExpanded(e => ({ ...e, [key]: !e[key] }))}
+      className="w-full flex items-center justify-center gap-1 pt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+    >
+      {expanded[key]
+        ? <><ChevronUp className="w-3.5 h-3.5" /> Skrýt</>
+        : <><ChevronDown className="w-3.5 h-3.5" /> Zobrazit další ({list.length - visible(key, list).length})</>}
+    </button>
+  );
+
   // Panel pod položkou: vyřešení s poznámkou, otázka členovi, nebo vysvětlení (zamítnutí)
   const [panel, setPanel] = useState<{ id: string; mode: 'resolve' | 'question' | 'explain' } | null>(null);
   const [panelText, setPanelText] = useState('');
@@ -603,9 +623,10 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
           <p className="text-xs text-slate-400">Nic nevyřešeného. Členové můžou posílat nápady a chyby tady v záložce Rodina.</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {fromMembers.map((fb, i) => row(fb, fromMembers, 'members', i))}
+            {visible('members', fromMembers).map((fb, i) => row(fb, fromMembers, 'members', i))}
           </ul>
         )}
+        {toggleMore('members', fromMembers)}
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-2">
@@ -614,9 +635,10 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
         </h2>
         {mine.length > 0 && (
           <ul className="divide-y divide-slate-100">
-            {mine.map((fb, i) => row(fb, mine, 'mine', i))}
+            {visible('mine', mine).map((fb, i) => row(fb, mine, 'mine', i))}
           </ul>
         )}
+        {toggleMore('mine', mine)}
         <SelfNoteForm family={family} />
       </div>
 
@@ -626,8 +648,9 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
             <CheckCheck className="w-4 h-4 text-emerald-600" /> Vyřešené ({done.length})
           </h2>
           <ul className="divide-y divide-slate-100">
-            {done.map(fb => row(fb))}
+            {visible('done', done).map(fb => row(fb))}
           </ul>
+          {toggleMore('done', done)}
         </div>
       )}
     </div>
