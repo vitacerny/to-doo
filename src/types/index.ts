@@ -53,6 +53,7 @@ export interface Family {
 
 // Zpětná vazba člena rodiny adminovi (kolekce family_feedback)
 export type FeedbackKind = 'idea' | 'bug';
+export type FeedbackPriority = 1 | 2 | 3; // 1 = nejvyšší (u chyby „Hoří to“)
 export interface FamilyFeedback {
   id: string;
   familyId: string;
@@ -60,6 +61,7 @@ export interface FamilyFeedback {
   fromUid: string;
   fromName: string;
   kind: FeedbackKind;
+  priority?: FeedbackPriority; // nastaví autor; starší položky ji nemají (řadí se jako střední)
   text: string;
   createdAt: string;
   done: boolean; // admin označil jako vyřešené

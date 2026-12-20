@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Family, FamilyFeedback, FeedbackKind } from '../types';
+import { Family, FamilyFeedback, FeedbackKind, FeedbackPriority } from '../types';
 import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
 
 const KINDS: { kind: FeedbackKind; label: string; icon: React.ReactNode; placeholder: string }[] = [
@@ -9,22 +9,51 @@ const KINDS: { kind: FeedbackKind; label: string; icon: React.ReactNode; placeho
   { kind: 'bug', label: 'Opravit chybu', icon: <Bug className="w-4 h-4 text-rose-500" />, placeholder: 'Co nefunguje? Kde to bylo a co jsi dělal(a)?' },
 ];
 
+// Priorita nastavená autorem (1 = nejvyšší)
+const PRIORITIES: Record<FeedbackKind, { p: FeedbackPriority; label: string }[]> = {
+  bug: [{ p: 1, label: 'Hoří to' }, { p: 2, label: 'Nepříjemné' }, { p: 3, label: 'Dá se vydržet' }],
+  idea: [{ p: 1, label: 'Moc by se hodilo' }, { p: 2, label: 'Bylo by fajn' }, { p: 3, label: 'Jen nápad' }],
+};
+const PRIORITY_STYLE: Record<FeedbackPriority, { on: string; chip: string }> = {
+  1: { on: 'border-rose-400 bg-rose-50 text-rose-800', chip: 'bg-rose-50 border-rose-200 text-rose-700' },
+  2: { on: 'border-amber-400 bg-amber-50 text-amber-800', chip: 'bg-amber-50 border-amber-200 text-amber-700' },
+  3: { on: 'border-slate-400 bg-slate-100 text-slate-700', chip: 'bg-slate-50 border-slate-200 text-slate-600' },
+};
+const priorityLabel = (fb: FamilyFeedback) => fb.priority ? PRIORITIES[fb.kind].find(x => x.p === fb.priority)?.label : undefined;
+
+const PriorityPicker: React.FC<{ kind: FeedbackKind; value: FeedbackPriority | null; onChange: (p: FeedbackPriority) => void }> = ({ kind, value, onChange }) => (
+  <div className="flex flex-wrap items-center gap-1.5">
+    <span className="text-xs font-bold text-slate-600">Jak moc to spěchá?</span>
+    {PRIORITIES[kind].map(o => (
+      <button
+        key={o.p}
+        type="button"
+        onClick={() => onChange(o.p)}
+        className={`px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${value === o.p ? PRIORITY_STYLE[o.p].on : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+      >
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
+
 /** Člen: tlačítko „Poslat zpětnou vazbu“ → Nápad / Chyba → text → odeslat adminovi */
 export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) => {
   const { userProfile } = useAuth();
   const [kind, setKind] = useState<FeedbackKind | null>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
 
-  const reset = () => { setOpen(false); setKind(null); setText(''); };
+  const reset = () => { setOpen(false); setKind(null); setText(''); setPriority(null); };
 
   const send = async () => {
-    if (!userProfile || !family || !kind || text.trim().length < 3) return;
+    if (!userProfile || !family || !kind || !priority || text.trim().length < 3) return;
     setBusy(true);
     try {
-      await sendFeedback(userProfile, family.adminUid, kind, text);
+      await sendFeedback(userProfile, family.adminUid, kind, text, priority);
       reset();
       setSent(true);
       setTimeout(() => setSent(false), 4000);
@@ -77,11 +106,13 @@ export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) 
             placeholder={cfg?.placeholder}
             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
+          <PriorityPicker kind={kind} value={priority} onChange={setPriority} />
           <div className="flex justify-between gap-2">
-            <button onClick={() => setKind(null)} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">Zpět</button>
+            <button onClick={() => { setKind(null); setPriority(null); }} className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">Zpět</button>
             <button
               onClick={send}
-              disabled={busy || text.trim().length < 3}
+              disabled={busy || !priority || text.trim().length < 3}
+              title={!priority ? 'Vyber, jak moc to spěchá' : undefined}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
             >
               <Send className="w-4 h-4" /> Odeslat adminovi
@@ -93,9 +124,12 @@ export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) 
   );
 };
 
-// Nevyřešené: všechny chyby před všemi nápady, v každé skupině od nejstarší po nejnovější
+// Nevyřešené: všechny chyby před všemi nápady, pak podle priority (nejvyšší nahoře; bez priority = střední),
+// pak od nejstarší po nejnovější
 const byPriority = (a: FamilyFeedback, b: FamilyFeedback) =>
-  (a.kind === 'bug' ? 0 : 1) - (b.kind === 'bug' ? 0 : 1) || a.createdAt.localeCompare(b.createdAt);
+  (a.kind === 'bug' ? 0 : 1) - (b.kind === 'bug' ? 0 : 1)
+  || (a.priority || 2) - (b.priority || 2)
+  || a.createdAt.localeCompare(b.createdAt);
 
 const fail = (err: unknown) => alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err)));
 
@@ -104,14 +138,16 @@ const SelfNoteForm: React.FC<{ family: Family | null }> = ({ family }) => {
   const { userProfile } = useAuth();
   const [kind, setKind] = useState<FeedbackKind>('idea');
   const [text, setText] = useState('');
+  const [priority, setPriority] = useState<FeedbackPriority | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userProfile || !family || text.trim().length < 3) return;
+    if (!userProfile || !family || !priority || text.trim().length < 3) return;
     setBusy(true);
     try {
-      await sendFeedback(userProfile, family.adminUid, kind, text);
+      await sendFeedback(userProfile, family.adminUid, kind, text, priority);
       setText('');
+      setPriority(null);
     } catch (err) {
       fail(err);
     } finally {
@@ -125,13 +161,14 @@ const SelfNoteForm: React.FC<{ family: Family | null }> = ({ family }) => {
           <button
             key={k.kind}
             type="button"
-            onClick={() => setKind(k.kind)}
+            onClick={() => { setKind(k.kind); setPriority(null); }}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${kind === k.kind ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
           >
             {k.icon} {k.label}
           </button>
         ))}
       </div>
+      <PriorityPicker kind={kind} value={priority} onChange={setPriority} />
       <div className="flex gap-2 items-start">
         <textarea
           rows={2}
@@ -142,7 +179,8 @@ const SelfNoteForm: React.FC<{ family: Family | null }> = ({ family }) => {
         />
         <button
           type="submit"
-          disabled={busy || text.trim().length < 3}
+          disabled={busy || !priority || text.trim().length < 3}
+          title={!priority ? 'Vyber, jak moc to spěchá' : undefined}
           className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
         >
           <Plus className="w-4 h-4" /> Přidat
@@ -188,7 +226,11 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
         <span className="mt-0.5">{cfg?.icon}</span>
         <div className="min-w-0 flex-1">
           <div className="text-xs text-slate-500">
-            <strong className="text-slate-700">{fb.fromUid === me ? 'Já' : fb.fromName}</strong> · {cfg?.label} · {new Date(fb.createdAt).toLocaleDateString('cs-CZ')}
+            <strong className="text-slate-700">{fb.fromUid === me ? 'Já' : fb.fromName}</strong> · {cfg?.label}
+            {fb.priority && priorityLabel(fb) && (
+              <span className={`ml-1 px-1.5 py-px rounded-full border text-[10px] font-bold ${PRIORITY_STYLE[fb.priority].chip}`}>{priorityLabel(fb)}</span>
+            )}
+            {' '}· {new Date(fb.createdAt).toLocaleDateString('cs-CZ')}
             {fb.done && fb.doneAt && <> · vyřešeno {new Date(fb.doneAt).toLocaleDateString('cs-CZ')}</>}
           </div>
           <p className={`text-sm text-slate-800 whitespace-pre-wrap break-words ${fb.done ? 'line-through' : ''}`}>{fb.text}</p>

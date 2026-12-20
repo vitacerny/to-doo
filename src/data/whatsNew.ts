@@ -25,6 +25,13 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-21-priorita-zpetne-vazby',
+    date: '2026-12-21',
+    items: [
+      "U zpětné vazby adminovi teď vybereš, jak moc to spěchá – u chyby „Hoří to“, „Nepříjemné“ nebo „Dá se vydržet“, u nápadu „Moc by se hodilo“, „Bylo by fajn“ nebo „Jen nápad“.",
+    ],
+  },
+  {
     id: '2026-12-21-knihovna',
     date: '2026-12-21',
     audience: 'tutoring',
