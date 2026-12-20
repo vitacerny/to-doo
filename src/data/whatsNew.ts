@@ -14,21 +14,25 @@ export interface WhatsNewEntry {
 //   'rotation' = členům, jejichž rozvrh má hodiny střídané po týdnech (T1/T2/T3)
 //   'cookies'  = členům, kterým admin zapnul záložku Cukroví
 //   'tutoring' = členům, kteří mají v plánovači doučování
-export type NewsAudience = 'rotation' | 'cookies' | 'tutoring';
+//   'afternoonSchool' = členům, kterým opravdu chodí odpolední souhrn (schválené souhrny + zapnutý odpolední)
+//                       a mají rozvrh v záložce Škola
+export type NewsAudience = 'rotation' | 'cookies' | 'tutoring' | 'afternoonSchool';
 
 /** Co o členovi víme pro výběr novinek */
 export interface NewsContext {
   rotation: boolean;
   cookies: boolean;
   tutoring: boolean;
+  afternoonSchool: boolean;
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: '2026-12-20-souhrn-tv-chemie',
     date: '2026-12-20',
+    audience: 'afternoonSchool',
     items: [
-      "Máš zapnutý odpolední souhrn a rozvrh v záložce Škola? Když máš druhý den tělocvik nebo chemii, souhrn ti to připomene – podle aktuálního rozvrhu i se suplováním.",
+      "Když máš druhý den tělocvik nebo chemii, odpolední souhrn ti to připomene – podle aktuálního rozvrhu i se suplováním.",
     ],
   },
   {

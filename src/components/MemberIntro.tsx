@@ -8,8 +8,9 @@ import { FamilyTimetable } from '../types';
 import { fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
 
 /** Co o členovi víme pro výběr novinek (např. jestli má v rozvrhu střídané hodiny T1/T2/T3) */
-async function loadNewsContext(uid: string): Promise<Omit<NewsContext, 'cookies'>> {
-  const ctx: Omit<NewsContext, 'cookies'> = { rotation: false, tutoring: false };
+type LoadedNewsContext = Omit<NewsContext, 'cookies' | 'afternoonSchool'> & { timetable: boolean };
+async function loadNewsContext(uid: string): Promise<LoadedNewsContext> {
+  const ctx: LoadedNewsContext = { rotation: false, tutoring: false, timetable: false };
   try {
     const t = await getDocs(query(collection(db, 'calendar_events'), where('userId', '==', uid), where('category', '==', 'tutoring'), limit(1)));
     ctx.tutoring = !t.empty;
@@ -19,6 +20,7 @@ async function loadNewsContext(uid: string): Promise<Omit<NewsContext, 'cookies'
   try {
     const snap = await getDoc(doc(db, 'family_timetables', uid));
     const t = snap.exists() ? (snap.data() as FamilyTimetable) : null;
+    ctx.timetable = !!t;
     if (t?.classId && !t.builtIn) {
       const raw = getCachedRaw(t.classId) || await fetchClassTimetable(t.classId).catch(() => null);
       ctx.rotation = !!raw && hasRotation(raw);
@@ -153,7 +155,7 @@ export const MemberIntro: React.FC<{
   const isMember = userProfile?.familyRole === 'member';
   const showTour = isMember && !userProfile?.introSeen && !closed;
   // Novinky se ukážou, až víme, které se člena týkají
-  const [newsCtx, setNewsCtx] = useState<Omit<NewsContext, 'cookies'> | null>(null);
+  const [newsCtx, setNewsCtx] = useState<LoadedNewsContext | null>(null);
   const wantsNews = isMember && !!userProfile?.introSeen && userProfile?.whatsNewSeen !== LATEST_WHATS_NEW_ID;
   useEffect(() => {
     if (!wantsNews || !userProfile?.uid || newsCtx) return;
@@ -161,7 +163,13 @@ export const MemberIntro: React.FC<{
     loadNewsContext(userProfile.uid).then(c => { if (!cancelled) setNewsCtx(c); });
     return () => { cancelled = true; };
   }, [wantsNews, userProfile?.uid, newsCtx]);
-  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, { ...newsCtx, cookies: hasCookies }) : [];
+  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, {
+    ...newsCtx,
+    cookies: hasCookies,
+    // odpolední souhrn opravdu chodí: souhrny schválené adminem a odpolední zapnutý s časem
+    afternoonSchool: newsCtx.timetable && hasSummaries && !!userProfile?.summarySettings?.afternoon?.enabled
+      && /^\d{1,2}:\d{2}$/.test(userProfile?.summarySettings?.afternoon?.time || ''),
+  }) : [];
 
   const steps: Step[] = [
     {
