@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Family, FamilyFeedback, FeedbackKind, FeedbackPriority } from '../types';
-import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
+import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, setFeedbackPriority, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
 
 const KINDS: { kind: FeedbackKind; label: string; icon: React.ReactNode; placeholder: string }[] = [
   { kind: 'idea', label: 'Nápad na zlepšení', icon: <Lightbulb className="w-4 h-4 text-amber-500" />, placeholder: 'Co by se hodilo, aby appka uměla?' },
@@ -36,6 +36,43 @@ const PriorityPicker: React.FC<{ kind: FeedbackKind; value: FeedbackPriority | n
     ))}
   </div>
 );
+
+/** Admin: štítek priority u položky – kliknutím jde priorita změnit */
+const PriorityChip: React.FC<{ fb: FamilyFeedback; editable: boolean }> = ({ fb, editable }) => {
+  const [open, setOpen] = useState(false);
+  const label = priorityLabel(fb);
+  if (!editable) {
+    return label && fb.priority ? <span className={`ml-1 px-1.5 py-px rounded-full border text-[10px] font-bold ${PRIORITY_STYLE[fb.priority].chip}`}>{label}</span> : null;
+  }
+  if (open) {
+    return (
+      <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+        {PRIORITIES[fb.kind].map(o => (
+          <button
+            key={o.p}
+            onClick={() => {
+              setOpen(false);
+              if (o.p !== fb.priority) setFeedbackPriority(fb.id, o.p).catch(err => alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err))));
+            }}
+            className={`px-1.5 py-px rounded-full border text-[10px] font-bold cursor-pointer ${fb.priority === o.p ? PRIORITY_STYLE[o.p].on : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+          >
+            {o.label}
+          </button>
+        ))}
+        <button onClick={() => setOpen(false)} className="px-1 text-[10px] font-bold text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+      </span>
+    );
+  }
+  return (
+    <button
+      onClick={() => setOpen(true)}
+      title="Změnit prioritu"
+      className={`ml-1 px-1.5 py-px rounded-full border text-[10px] font-bold cursor-pointer hover:ring-2 hover:ring-indigo-200 ${fb.priority ? PRIORITY_STYLE[fb.priority].chip : 'border-dashed border-slate-300 text-slate-400'}`}
+    >
+      {label || '+ priorita'}
+    </button>
+  );
+};
 
 /** Člen: tlačítko „Poslat zpětnou vazbu“ → Nápad / Chyba → text → odeslat adminovi */
 export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) => {
@@ -227,9 +264,7 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
         <div className="min-w-0 flex-1">
           <div className="text-xs text-slate-500">
             <strong className="text-slate-700">{fb.fromUid === me ? 'Já' : fb.fromName}</strong> · {cfg?.label}
-            {fb.priority && priorityLabel(fb) && (
-              <span className={`ml-1 px-1.5 py-px rounded-full border text-[10px] font-bold ${PRIORITY_STYLE[fb.priority].chip}`}>{priorityLabel(fb)}</span>
-            )}
+            <PriorityChip fb={fb} editable={!fb.done} />
             {' '}· {new Date(fb.createdAt).toLocaleDateString('cs-CZ')}
             {fb.done && fb.doneAt && <> · vyřešeno {new Date(fb.doneAt).toLocaleDateString('cs-CZ')}</>}
           </div>
