@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Cookie, Newspaper, BellRing } from 'lucide-react';
+import { Users, UserPlus, Eye, EyeOff, Crown, KeyRound, Pencil, Check, X, RefreshCw, Copy, Gift, Cookie, Newspaper, BellRing, LogIn, CircleDashed } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FeedbackInbox, FeedbackSender } from './FamilyFeedback';
 import { Family, FamilyMemberSecret, SummaryRequest, UserProfile } from '../types';
@@ -105,6 +105,14 @@ export const FamilyPanel: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-3">
         <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
           <Users className="w-4 h-4 text-indigo-600" /> Členové rodiny ({members.length})
+          {isAdmin && (() => {
+            const never = members.filter(m => m.familyRole === 'member' && !m.firstLoginAt).length;
+            return never > 0 ? (
+              <span className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">
+                {never === 1 ? '1 se ještě nepřihlásil' : `${never} se ještě nepřihlásili`}
+              </span>
+            ) : null;
+          })()}
         </h2>
         <ul className="divide-y divide-slate-100">
           {members.map(m => (
@@ -208,6 +216,26 @@ const FamilyHeader: React.FC<{ family: Family | null; familyId: string; isAdmin:
   );
 };
 
+/** Admin: jestli se člen už do appky přihlásil a kdy ji naposledy otevřel */
+const LoginStatus: React.FC<{ member: UserProfile }> = ({ member }) => {
+  if (!member.firstLoginAt) {
+    return (
+      <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full">
+        <CircleDashed className="w-3 h-3" /> Ještě se nikdy nepřihlásil(a)
+      </div>
+    );
+  }
+  const last = new Date(member.lastActiveAt || member.firstLoginAt);
+  const dayDiff = Math.round((new Date(new Date().toDateString()).getTime() - new Date(last.toDateString()).getTime()) / 86400000);
+  const time = `${last.getHours()}:${String(last.getMinutes()).padStart(2, '0')}`;
+  const when = dayDiff <= 0 ? `dnes ${time}` : dayDiff === 1 ? `včera ${time}` : `${last.getDate()}. ${last.getMonth() + 1}.${last.getFullYear() !== new Date().getFullYear() ? ` ${last.getFullYear()}` : ''}`;
+  return (
+    <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full" title={`Poprvé přihlášen(a) ${new Date(member.firstLoginAt).toLocaleString('cs-CZ')}`}>
+      <LogIn className="w-3 h-3" /> Přihlášen(a) · naposledy v appce {when}
+    </div>
+  );
+};
+
 const MemberRow: React.FC<{
   member: UserProfile;
   secret?: FamilyMemberSecret;
@@ -303,6 +331,7 @@ const MemberRow: React.FC<{
           <div className="text-xs text-slate-500">rodina tě vidí takhle, v účtu jsi „{member.displayName}“</div>
         )}
         {member.username && <div className="text-xs text-slate-500">jméno pro přihlášení: <span className="font-mono">{member.username}</span></div>}
+        {secret && member.familyRole === 'member' && <LoginStatus member={member} />}
       </div>
       {secret && (
         <div className="flex items-center gap-1.5 text-xs pl-11 sm:pl-0">

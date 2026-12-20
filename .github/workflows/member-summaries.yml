@@ -47,6 +47,14 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: node family-notices.mjs || echo "Upozornění skončila s chybou."
 
+      # Kdo z členů se už přihlásil do appky (pro admina v záložce Rodina)
+      - name: Přihlášení členů
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: node member-logins.mjs || echo "Zjištění přihlášení skončilo s chybou."
+
       # Doučování v knihovně, když má knihovna zavřeno (push lektorovi, kontrola přes den zhruba jednou za hodinu)
       - name: Zavřená knihovna
         working-directory: scripts

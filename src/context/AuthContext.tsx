@@ -96,6 +96,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               await setDoc(userRef, { accountType: 'personal' }, { merge: true });
             }
             setUserProfile(profile);
+            // Člen rodiny: admin vidí, kdo už se do appky přihlásil a kdy ji naposledy otevřel
+            if (profile.familyRole === 'member') {
+              const now = new Date().toISOString();
+              const stale = !profile.lastActiveAt || Date.now() - new Date(profile.lastActiveAt).getTime() > 3600 * 1000;
+              if (!profile.firstLoginAt || stale) {
+                setDoc(userRef, { uid: user.uid, firstLoginAt: profile.firstLoginAt || now, lastActiveAt: now }, { merge: true })
+                  .catch(err => console.warn('Záznam přihlášení se nepodařilo uložit:', err));
+              }
+            }
           } else {
             // Profil ještě nezapsala registrace (souběh) – typ účtu nepřepisujeme, doplní ho register()
             const newProfile: UserProfile = {
