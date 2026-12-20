@@ -12,6 +12,7 @@ import {
   getEffectiveDayLessons,
   SchoolSubstitutionChange
 } from './suplovaniService';
+import { noSchoolLabels } from '../data/schoolHolidays';
 
 export type DeparturePlace = 'school' | 'library' | 'office' | 'piano';
 
@@ -75,6 +76,7 @@ function getSchoolActivity(isoDate: string, changes: SchoolSubstitutionChange[])
   const date = new Date(y, m - 1, d, 12);
   const dow = date.getDay();
   if (dow < 1 || dow > 5) return null;
+  if (noSchoolLabels(isoDate).length) return null; // prázdniny / státní svátek
 
   const effective = getEffectiveDayLessons(date, changes);
   const periods = Object.entries(effective)

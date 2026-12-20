@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { format, addWeeks, subWeeks, startOfWeek, endOfWeek, isSameDay, getDay } from 'date-fns';
-import { useHolidays, dayHolidayLabels } from '../data/schoolHolidays';
+import { dayHolidayLabels, noSchoolLabels } from '../data/schoolHolidays';
+import { useHolidays } from '../data/useHolidays';
 import { cs } from 'date-fns/locale';
 import { 
   ChevronLeft, 
@@ -121,6 +122,7 @@ const SUBJECT_STYLES: Record<string, { bg: string; text: string; border: string 
 export const getSchoolDayEndDetails = (date: Date): { period: number; endTime: string } | null => {
   const dayOfWeek = getDay(date); // 0 = Ne, 1 = Po, ..., 6 = So
   if (dayOfWeek < 1 || dayOfWeek > 5) return null; // Víkend nemá školu
+  if (noSchoolLabels(format(date, 'yyyy-MM-dd')).length) return null; // prázdniny / státní svátek
 
   // Skutečný rozvrh daného dne včetně změn z Bakalářů (odpadlé / přesunuté hodiny),
   // pokud máme v mezipaměti načtená data. Jinak se použije běžný rozvrh.
@@ -563,6 +565,8 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                 const dayChanges = getChangesForDate(dayNorm, substitutionData?.days || []);
                 const effective = getEffectiveDayLessons(day.date, dayChanges);
                 const isToday = isSameDay(day.date, new Date());
+                // Prázdniny / státní svátek: místo hodin jeden velký blok přes celý den
+                const holidayDay = dayHolidayLabels(format(day.date, 'yyyy-MM-dd'), holidayPeriods);
 
                 return (
                   <tr key={day.id} className="hover:bg-slate-50/40 transition">
@@ -577,8 +581,17 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                       ))}
                     </td>
 
-                    {/* Hodiny 0 - 9 */}
-                    {getActivePeriods().map(period => {
+                    {/* Hodiny 0 - 9 (o prázdninách a svátcích jeden blok) */}
+                    {holidayDay.length > 0 ? (
+                      <td colSpan={getActivePeriods().length} className="p-1 align-middle">
+                        <div className={`h-16 rounded-xl border flex flex-col items-center justify-center text-center ${holidayDay.some(h => h.kind === 'school') ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-200'}`}>
+                          <span className={`text-lg font-extrabold uppercase tracking-widest ${holidayDay.some(h => h.kind === 'school') ? 'text-amber-700' : 'text-rose-600'}`}>
+                            🌴 Prázdniny
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500">{holidayDay.map(h => h.label).join(' · ')}</span>
+                        </div>
+                      </td>
+                    ) : getActivePeriods().map(period => {
                       const eff: EffectiveLesson | undefined = effective[period.period];
 
                       if (!eff) {
@@ -617,6 +630,29 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                           effectiveNote: eff.note
                         });
                       };
+
+                      // Akce celé třídy (Obecná absence třídy, přednáška …) – zelený blok s textem z Bakalářů
+                      if (status === 'class-event') {
+                        return (
+                          <td
+                            key={period.period}
+                            className="p-1 border-r border-slate-100 last:border-r-0 align-middle"
+                          >
+                            <div
+                              onClick={openModal}
+                              className="relative h-16 p-1 rounded-xl border border-emerald-300 bg-emerald-100/80 hover:bg-emerald-100 transition cursor-pointer flex flex-col items-center justify-center text-center"
+                              title={`${eff.note || 'Akce třídy'}${activeLesson.subject ? ` (místo ${activeLesson.subject})` : ''}`}
+                            >
+                              <span className="text-[10px] font-extrabold text-emerald-800 leading-tight">
+                                {eff.note || 'Akce třídy'}
+                              </span>
+                              {activeLesson.subject && (
+                                <span className="text-[8px] font-semibold text-emerald-600 line-through">{activeLesson.subject}</span>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      }
 
                       // Hodina odpadla – zobrazíme pouze vizuální indikaci
                       if (status === 'cancelled') {
@@ -849,7 +885,7 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                   </span>
                 </div>
                 <h3 className={`text-2xl sm:text-3xl font-extrabold mt-1 tracking-tight ${isCancelled ? 'line-through text-red-900' : 'text-slate-900'}`}>
-                  {lesson.subject}
+                  {lesson.subject || substitution?.changeType}
                 </h3>
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 mt-1">
                   <Clock className="w-3.5 h-3.5" />
@@ -872,7 +908,11 @@ export const SchoolTimetableView: React.FC<{ onChangeClass?: () => void; readOnl
                     <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                     <span>Změna z Bakalářů ({substitution.changeType})</span>
                   </div>
-                  {isCancelled ? (
+                  {effectiveStatus === 'class-event' ? (
+                    <p className="text-[11px] font-medium leading-relaxed">
+                      Celá třída má v této hodině: <strong>{substitution.changeType}</strong>.{lesson.subject ? <> Hodina <strong>{lesson.subject}</strong> se neučí.</> : null}
+                    </p>
+                  ) : isCancelled ? (
                     <p className="text-[11px] font-medium leading-relaxed">
                       Tato vyučovací hodina podle suplování na GHB <strong>odpadá</strong> (vyučující {substitution.originalTeacher || lesson.teacher}).
                     </p>

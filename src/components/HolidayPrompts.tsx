@@ -5,8 +5,9 @@ import { Palmtree, GraduationCap, Repeat, CalendarDays } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { CalendarEvent, Family, TutoringHolidayMode } from '../types';
 import {
-  useHolidays, todayIso, schoolYearOf, springKey, springWeeksFor, blockOf, rangeText, PRAGUE_NOTES, HolidayBlock
+  todayIso, schoolYearOf, springKey, springWeeksFor, blockOf, rangeText, PRAGUE_NOTES, HolidayBlock
 } from '../data/schoolHolidays';
+import { useHolidays } from '../data/useHolidays';
 import { setFamilySpringBreak } from '../services/familyService';
 import { deleteCalendarEvent, rebalanceTutoringSeries, updateCalendarEvent } from '../services/firestoreService';
 

@@ -3,3 +3,4 @@
 export * from './suplovaniService';
 export * from './departureService';
 export { PERIODS } from '../data/schoolTimetable';
+export { setSpringChoices, noSchoolLabels } from '../data/schoolHolidays';

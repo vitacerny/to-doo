@@ -23,6 +23,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-20-rozvrh-volno',
+    date: '2026-12-20',
+    items: [
+      "V rozvrhu je o prázdninách a státních svátcích místo hodin jeden velký blok „Prázdniny“.",
+      "Akce celé třídy ze změn v rozvrhu (např. „Obecná absence třídy“ nebo přednáška) se teď v rozvrhu ukážou jako zelený blok místo dané hodiny.",
+    ],
+  },
+  {
     id: '2026-12-19-prazdniny',
     date: '2026-12-19',
     items: [

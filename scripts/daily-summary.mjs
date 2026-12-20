@@ -191,8 +191,19 @@ if (app && !membersMode) { // změny z Bakalářů potřebuje jen rozvrh admina 
   }
 }
 
+// Prázdniny a státní svátky: jarní prázdniny podle volby rodiny majitele rozvrhu 8.A (nebo jeho účtu)
+if (app?.setSpringChoices) {
+  const owner = [...profiles.entries()].find(([uid, p]) => hasSchool(uid) && p.familyRole !== 'member')?.[1];
+  app.setSpringChoices((owner?.familyId ? families.get(owner.familyId)?.springBreak : owner?.springBreak) || {});
+}
+
 const timetable = {}; // date -> { lessons, changes }
 for (const date of dates) {
+  if (app?.noSchoolLabels?.(date).length) {
+    console.log(`Rozvrh ${date}: volno (${app.noSchoolLabels(date).map(h => h.label).join(', ')})`);
+    timetable[date] = { lessons: {}, changes: [] };
+    continue;
+  }
   if (!app || !suplovani) {
     timetable[date] = { lessons: null, changes: [] };
     continue;
@@ -205,7 +216,7 @@ for (const date of dates) {
   timetable[date] = { lessons, changes };
 }
 
-const GONE = new Set(['cancelled', 'moved-out']);
+const GONE = new Set(['cancelled', 'moved-out', 'class-event']); // class-event = akce celé třídy (Obecná absence třídy …)
 const norm = (s) => (s || '').trim().toUpperCase();
 
 /**

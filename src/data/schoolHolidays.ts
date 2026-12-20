@@ -2,8 +2,6 @@
 // Jarní prázdniny jsou podle okresu – rodina (admin) si týden vybere na začátku školního roku.
 // MŠMT zatím zveřejnilo jen roky 2026/2027 a 2027/2028; další doplnit sem, až vyjdou.
 
-import { useSyncExternalStore } from 'react';
-
 export interface HolidayPeriod {
   start: string; // YYYY-MM-DD
   end: string;   // YYYY-MM-DD (včetně)
@@ -203,10 +201,10 @@ export function setSpringChoices(spring: SpringChoices) {
   listeners.forEach(l => l());
 }
 
-/** Prázdniny a svátky platné pro přihlášeného (včetně jarních prázdnin jeho rodiny) */
-export function useHolidays() {
-  return useSyncExternalStore(
-    cb => { listeners.add(cb); return () => listeners.delete(cb); },
-    () => snapshot
-  );
+export const subscribeHolidays = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
+export const getHolidaySnapshot = () => snapshot;
+
+/** Je v daný pracovní den volno (prázdniny nebo státní svátek)? Vrátí popisky, jinak prázdné pole. */
+export function noSchoolLabels(date: string): { label: string; kind: 'school' | 'state' }[] {
+  return isWeekend(date) ? [] : dayHolidayLabels(date, snapshot.periods);
 }

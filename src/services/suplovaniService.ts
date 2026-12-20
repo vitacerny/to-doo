@@ -11,7 +11,8 @@ import {
   weekStartOf
 } from '../data/schoolTimetable';
 
-export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'extra' | 'other';
+// class-event = akce celé třídy přes celý řádek tabulky („6. hod Obecná absence třídy“, „1. - 3. hod Přednáška“)
+export type ChangeKind = 'cancel' | 'move' | 'swap' | 'merge' | 'change' | 'substitute' | 'extra' | 'class-event' | 'other';
 
 export interface SchoolSubstitutionChange {
   period: number;
@@ -44,7 +45,7 @@ export interface MultiDaySubstitutionResult {
   source: 'live' | 'mock' | 'cached';
 }
 
-export type EffectiveLessonStatus = 'normal' | 'cancelled' | 'moved-out' | 'moved-in' | 'swapped-in' | 'changed';
+export type EffectiveLessonStatus = 'normal' | 'cancelled' | 'moved-out' | 'moved-in' | 'swapped-in' | 'changed' | 'class-event';
 
 export interface EffectiveLesson {
   lesson: TimetableLesson;
@@ -74,6 +75,7 @@ function classifyChange(changeType: string): ChangeKind {
  * - jinak musí být předmět v jeho rozvrhu.
  */
 export function isChangeForUser(change: SchoolSubstitutionChange): boolean {
+  if (change.kind === 'class-event') return true; // týká se celé třídy
   const tokens = (change.group || '')
     .split(/[\s,]+/)
     .map(t => t.trim())
@@ -140,6 +142,31 @@ export function parseBakalariSuplovaniHtml(html: string): DailySubstitutionResul
       let tdMatch;
       while ((tdMatch = tdRegex.exec(rowContent)) !== null) {
         cells.push(cleanCellText(tdMatch[1]));
+      }
+
+      // Akce celé třídy: jediná buňka přes celý řádek, např. „6. hod Obecná absence třídy“
+      // nebo „1. - 3. hod Přednáška“ – platí pro každou hodinu z rozsahu
+      if (cells.length === 1) {
+        const ev = cells[0].match(/^(\d+)\.\s*(?:-\s*(\d+)\.\s*)?hod\.?\s+(.+)$/i);
+        if (ev) {
+          const from = parseInt(ev[1], 10);
+          const to = ev[2] ? parseInt(ev[2], 10) : from;
+          for (let p = from; p <= Math.min(to, 12); p++) {
+            classChanges.push({
+              period: p,
+              periodTime: `${p}. hod`,
+              subject: '',
+              group: '',
+              room: '',
+              changeType: ev[3].trim(),
+              substitute: '',
+              originalTeacher: '',
+              kind: 'class-event',
+              date: dateNorm
+            });
+          }
+        }
+        continue;
       }
 
       if (cells.length >= 5) {
@@ -647,7 +674,7 @@ export function getEffectiveDayLessons(
 
   // 3) spojení, změna, suplování a ostatní
   for (const ch of changes) {
-    if (ch.kind === 'cancel' || ch.kind === 'move' || ch.kind === 'swap') continue;
+    if (ch.kind === 'cancel' || ch.kind === 'move' || ch.kind === 'swap' || ch.kind === 'class-event') continue;
     const cur = result[ch.period];
     // hodina „navíc“ obsadí i odpadlou hodinu (škola tak řeší střídání T1/T2/T3)
     if (cur && !(cur.status === 'cancelled' && ch.kind === 'extra')) {
@@ -676,6 +703,18 @@ export function getEffectiveDayLessons(
         change: ch
       };
     }
+  }
+
+  // 4) akce celé třídy (Obecná absence třídy, přednáška …) – místo hodiny zelený blok s textem akce
+  for (const ch of changes) {
+    if (ch.kind !== 'class-event') continue;
+    const cur = result[ch.period];
+    result[ch.period] = {
+      lesson: cur?.lesson || { subject: '', teacher: '', room: '', group: getActiveClassName() },
+      status: 'class-event',
+      change: ch,
+      note: ch.changeType
+    };
   }
 
   return result;

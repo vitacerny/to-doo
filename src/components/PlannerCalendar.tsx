@@ -62,7 +62,8 @@ import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
 import { sendEventNotices } from '../services/familyNoticeService';
-import { useHolidays, blockOf, dayHolidayLabels } from '../data/schoolHolidays';
+import { blockOf, dayHolidayLabels } from '../data/schoolHolidays';
+import { useHolidays } from '../data/useHolidays';
 
 interface PlannerProps {
   events: CalendarEvent[];
