@@ -61,7 +61,7 @@ import { getActiveCacheId, TIMETABLE_CHANGED_EVENT } from '../data/schoolTimetab
 import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
-import { OPEN_TUTORING_CANCEL_EVENT } from './LibraryPrompts';
+import { OPEN_TUTORING_CANCEL_EVENT, TUTORING_CANCEL_CLOSED_EVENT } from './LibraryPrompts';
 import { sendEventNotices } from '../services/familyNoticeService';
 import { blockOf, dayHolidayLabels } from '../data/schoolHolidays';
 import { useHolidays } from '../data/useHolidays';
@@ -253,13 +253,22 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [showReschedulePicker, setShowReschedulePicker] = useState(false);
   // Fronta hodin doučování kolidujících s nově uloženým blokem "Nemůžu" (ID, chronologicky)
   const [unavailableQueue, setUnavailableQueue] = useState<string[]>([]);
+  // Zavření dialogu zrušení ohlásíme (okna „knihovna má zavřeno“ pak ukážou další hodinu)
+  const cancelWasOpen = useRef(false);
+  useEffect(() => {
+    if (cancelModalEvent) { cancelWasOpen.current = true; return; }
+    if (cancelWasOpen.current) {
+      cancelWasOpen.current = false;
+      window.dispatchEvent(new Event(TUTORING_CANCEL_CLOSED_EVENT));
+    }
+  }, [cancelModalEvent]);
   // Okno „knihovna má zavřeno“ → „Zrušit hodinu“ otevře tady dialog zrušení dané hodiny
   const eventsRef = useRef(events);
   eventsRef.current = events;
   useEffect(() => {
     const onOpen = (e: Event) => {
       const ev = eventsRef.current.find(x => x.id === (e as CustomEvent<string>).detail);
-      if (!ev) return;
+      if (!ev) { window.dispatchEvent(new Event(TUTORING_CANCEL_CLOSED_EVENT)); return; }
       setViewingEvent(null);
       setShowReschedulePicker(false);
       setSelectedCompensationBlock(null);

@@ -9,6 +9,12 @@ import { getLibraryHours, libraryConflict, loadLibraryHours, subscribeLibraryHou
 
 const DAYS_BEFORE = 14; // na zavřenou knihovnu upozorní nejdřív 14 dní předem
 export const OPEN_TUTORING_CANCEL_EVENT = 'todoo:open-tutoring-cancel';
+/** Plánovač ohlásí zavření dialogu zrušení hodiny (okna knihovny pak pokračují) */
+export const TUTORING_CANCEL_CLOSED_EVENT = 'todoo:tutoring-cancel-closed';
+const SNOOZE_KEY = 'library_prompt_snooze_v2'; // záloha odložení v zařízení (profil se po obnovení stránky načítá později)
+const readLocalSnooze = (): Record<string, string> => {
+  try { return JSON.parse(localStorage.getItem(SNOOZE_KEY) || '{}'); } catch { return {}; }
+};
 
 const isoOf = (d: Date) => format(d, 'yyyy-MM-dd');
 
@@ -23,7 +29,14 @@ export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (
   const hours = useSyncExternalStore(subscribeLibraryHours, getLibraryHours);
   const [busy, setBusy] = useState(false);
   // „Rozhodnu se později“ = do zítřka, uložené v profilu (platí na všech zařízeních)
-  const [snoozeLocal, setSnoozeLocal] = useState<Record<string, string>>({});
+  const [snoozeLocal, setSnoozeLocal] = useState<Record<string, string>>(readLocalSnooze);
+  // Po „Zrušit hodinu“ okna počkají, dokud se dialog zrušení v plánovači nezavře
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const resume = () => setPaused(false);
+    window.addEventListener(TUTORING_CANCEL_CLOSED_EVENT, resume);
+    return () => window.removeEventListener(TUTORING_CANCEL_CLOSED_EVENT, resume);
+  }, []);
   const snooze = useMemo(() => ({ ...(userProfile?.librarySnooze || {}), ...snoozeLocal }), [userProfile?.librarySnooze, snoozeLocal]);
   const [officeAsk, setOfficeAsk] = useState(false);
   const [officeChecked, setOfficeChecked] = useState(false);
@@ -53,7 +66,8 @@ export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (
 
   const current = pending[0];
   useEffect(() => { setOfficeAsk(false); setOfficeChecked(false); }, [current?.ev.id]);
-  if (!current || !uid) return null;
+  // bez načteného profilu nevíme, co je odložené
+  if (!current || !uid || !userProfile || paused) return null;
 
   const { ev, lib } = current;
   const tut = ev.tutoring!;
@@ -73,7 +87,10 @@ export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (
   const later = () => {
     const next = { ...(userProfile?.librarySnooze || {}), [ev.id]: today };
     for (const [k, v] of Object.entries(next)) if (v < today) delete next[k];
-    setSnoozeLocal(prev => ({ ...prev, [ev.id]: today }));
+    const local = { ...readLocalSnooze(), [ev.id]: today };
+    for (const [k, v] of Object.entries(local)) if (v < today) delete local[k];
+    try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(local)); } catch { /* nic */ }
+    setSnoozeLocal(local);
     updateMyProfile({ librarySnooze: next }).catch(err => console.warn('Odložení se nepodařilo uložit:', err));
   };
 
@@ -112,7 +129,7 @@ export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (
           </div>
         ) : (
           <div className="space-y-2">
-            <button disabled={busy} onClick={() => { setHidden(prev => new Set(prev).add(ev.id)); onOpenCancel(ev.id); }} className={`${btn} border-slate-200 hover:border-rose-300 hover:bg-rose-50`}>
+            <button disabled={busy} onClick={() => { setHidden(prev => new Set(prev).add(ev.id)); setPaused(true); onOpenCancel(ev.id); }} className={`${btn} border-slate-200 hover:border-rose-300 hover:bg-rose-50`}>
               <XCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
               <div>
                 <div className="text-sm font-bold text-slate-900">Zrušit hodinu</div>
