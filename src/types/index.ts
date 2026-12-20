@@ -28,6 +28,7 @@ export interface UserProfile {
   tutoringHolidayMode?: TutoringHolidayMode;
   // Rozhodnutí před konkrétními prázdninami: 'idBloku|tutoring' nebo 'idBloku|idSérie' -> keep / cancel
   holidayDecisions?: Record<string, 'keep' | 'cancel'>;
+  librarySnooze?: Record<string, string>; // okno „knihovna má zavřeno“ odložené do zítřka: id hodiny → den odložení (platí na všech zařízeních)
   // Jarní prázdniny účtu bez rodiny ('2026-2027' -> začátek týdne); v rodině je volí admin
   springBreak?: Record<string, string>;
 }

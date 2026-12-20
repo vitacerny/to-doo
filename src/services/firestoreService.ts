@@ -622,7 +622,8 @@ const uploadEventToFirestore = (ev: CalendarEvent) => {
     .catch(err => reportSyncError('Nahrání záznamu do Firestore selhalo:', err));
 };
 
-export const subscribeCalendarEvents = (userId: string, callback: (events: CalendarEvent[]) => void) => {
+// fromServer = data právě potvrzená serverem (první callback je jen z paměti zařízení a může být zastaralý)
+export const subscribeCalendarEvents = (userId: string, callback: (events: CalendarEvent[], fromServer?: boolean) => void) => {
   // 1. Return immediately cached data
   let currentEvents = getLocalCalendarEvents(userId);
   callback(currentEvents);
@@ -717,7 +718,7 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
 
         const { events: syncd } = syncTutoringStatuses(merged);
         saveLocalCalendarEvents(userId, syncd);
-        callback(syncd);
+        callback(syncd, true);
       }
     }, () => {
       callback(getLocalCalendarEvents(userId));

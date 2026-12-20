@@ -9,12 +9,8 @@ import { getLibraryHours, libraryConflict, loadLibraryHours, subscribeLibraryHou
 
 const DAYS_BEFORE = 14; // na zavřenou knihovnu upozorní nejdřív 14 dní předem
 export const OPEN_TUTORING_CANCEL_EVENT = 'todoo:open-tutoring-cancel';
-const SNOOZE_KEY = 'library_prompt_snooze_v1'; // { [eventId]: 'YYYY-MM-DD' } – „Později“ = do zítřka
 
 const isoOf = (d: Date) => format(d, 'yyyy-MM-dd');
-const readSnooze = (): Record<string, string> => {
-  try { return JSON.parse(localStorage.getItem(SNOOZE_KEY) || '{}'); } catch { return {}; }
-};
 
 /**
  * Doučování v knihovně, když má knihovna zavřeno (svátek, Vánoce, zavírací den) nebo v ten čas neotevřeno:
@@ -22,11 +18,13 @@ const readSnooze = (): Record<string, string> => {
  * přemístit do kanclu (jen firemní doučování) nebo jednorázově do kavárny.
  */
 export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (eventId: string) => void }> = ({ events, onOpenCancel }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, userProfile, updateMyProfile } = useAuth();
   const uid = currentUser?.uid;
   const hours = useSyncExternalStore(subscribeLibraryHours, getLibraryHours);
   const [busy, setBusy] = useState(false);
-  const [snooze, setSnooze] = useState(readSnooze);
+  // „Rozhodnu se později“ = do zítřka, uložené v profilu (platí na všech zařízeních)
+  const [snoozeLocal, setSnoozeLocal] = useState<Record<string, string>>({});
+  const snooze = useMemo(() => ({ ...(userProfile?.librarySnooze || {}), ...snoozeLocal }), [userProfile?.librarySnooze, snoozeLocal]);
   const [officeAsk, setOfficeAsk] = useState(false);
   const [officeChecked, setOfficeChecked] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set()); // předané do dialogu zrušení (v této relaci se už neukážou)
@@ -73,10 +71,10 @@ export const LibraryPrompts: React.FC<{ events: CalendarEvent[]; onOpenCancel: (
     }
   };
   const later = () => {
-    const next = { ...readSnooze(), [ev.id]: today };
+    const next = { ...(userProfile?.librarySnooze || {}), [ev.id]: today };
     for (const [k, v] of Object.entries(next)) if (v < today) delete next[k];
-    try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)); } catch { /* nic */ }
-    setSnooze(next);
+    setSnoozeLocal(prev => ({ ...prev, [ev.id]: today }));
+    updateMyProfile({ librarySnooze: next }).catch(err => console.warn('Odložení se nepodařilo uložit:', err));
   };
 
   const btn = 'w-full text-left px-4 py-3 rounded-2xl border transition cursor-pointer disabled:opacity-50 flex items-start gap-3';

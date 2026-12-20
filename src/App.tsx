@@ -60,6 +60,9 @@ export const App: React.FC = () => {
   const [christmasGifts, setChristmasGifts] = useState<ChristmasGift[]>([]);
   const [familyCookies, setFamilyCookies] = useState<FamilyCookie[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  // Okna k hodinám (knihovna, prázdniny) až po prvním načtení ze serveru – v paměti zařízení můžou být
+  // hodiny, které už se mezitím vyřešily na jiném zařízení
+  const [eventsSynced, setEventsSynced] = useState(false);
   const [allProjectTasks, setAllProjectTasks] = useState<Task[]>([]);
 
   // Poslední chyba synchronizace s databází (zobrazí se jako lišta pod hlavičkou)
@@ -137,8 +140,10 @@ export const App: React.FC = () => {
   // Subscribe to personal Calendar Events for current user
   useEffect(() => {
     if (!currentUser) return;
-    const unsub = subscribeCalendarEvents(currentUser.uid, (data) => {
+    setEventsSynced(false);
+    const unsub = subscribeCalendarEvents(currentUser.uid, (data, fromServer) => {
       setCalendarEvents(data);
+      if (fromServer) setEventsSynced(true);
     });
     return () => unsub();
   }, [currentUser]);
@@ -476,12 +481,12 @@ export const App: React.FC = () => {
 
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
-      <HolidayPrompts events={calendarEvents} family={family} />
-      <LibraryPrompts events={calendarEvents} onOpenCancel={(id) => {
+      {eventsSynced && <HolidayPrompts events={calendarEvents} family={family} />}
+      {eventsSynced && <LibraryPrompts events={calendarEvents} onOpenCancel={(id) => {
         setCurrentModule('planner');
         setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50);
         setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_TUTORING_CANCEL_EVENT, { detail: id })), 150);
-      }} />
+      }} />}
       <FamilyNotices
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}
