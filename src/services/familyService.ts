@@ -276,6 +276,11 @@ export function setFeedbackDone(id: string, done: boolean): Promise<void> {
   return updateDoc(doc(db, 'family_feedback', id), { done, doneAt: done ? new Date().toISOString() : deleteField() });
 }
 
+/** Admin: přesun přetažením (priorita / ruční pořadí) nebo změna typu chyba ↔ nápad */
+export function updateFeedback(id: string, patch: { priority?: FeedbackPriority; order?: number; kind?: FeedbackKind }): Promise<void> {
+  return updateDoc(doc(db, 'family_feedback', id), patch);
+}
+
 /** Admin změní prioritu zpětné vazby (i dodatečně) */
 export function setFeedbackPriority(id: string, priority: FeedbackPriority): Promise<void> {
   return updateDoc(doc(db, 'family_feedback', id), { priority });

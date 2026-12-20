@@ -184,8 +184,10 @@ service cloud.firestore {
         && request.resource.data.familyId == myFamilyId()
         && request.resource.data.adminUid == get(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.adminUid;
       allow update: if signedIn() && resource.data.adminUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneAt', 'priority'])
-        && request.resource.data.get('priority', 2) in [1, 2, 3];
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneAt', 'priority', 'order', 'kind'])
+        && request.resource.data.get('priority', 2) in [1, 2, 3]
+        && request.resource.data.kind in ['idea', 'bug']
+        && request.resource.data.get('order', 0) is number;
       allow delete: if signedIn() && resource.data.adminUid == request.auth.uid;
     }
 

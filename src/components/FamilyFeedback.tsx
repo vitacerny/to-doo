@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus } from 'lucide-react';
+import { MessageSquarePlus, Lightbulb, Bug, Send, Check, Trash2, Inbox, RotateCcw, NotebookPen, CheckCheck, Plus, GripVertical, ArrowLeftRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Family, FamilyFeedback, FeedbackKind, FeedbackPriority } from '../types';
-import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, setFeedbackPriority, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
+import { sendFeedback, subscribeFeedbackForAdmin, setFeedbackDone, setFeedbackPriority, updateFeedback, deleteFeedback, backfillFeedbackDoneAt } from '../services/familyService';
+import { compareOpenFeedback, feedbackDropPatch } from '../services/feedbackOrder';
 
 const KINDS: { kind: FeedbackKind; label: string; icon: React.ReactNode; placeholder: string }[] = [
   { kind: 'idea', label: 'Nápad na zlepšení', icon: <Lightbulb className="w-4 h-4 text-amber-500" />, placeholder: 'Co by se hodilo, aby appka uměla?' },
@@ -161,12 +162,8 @@ export const FeedbackSender: React.FC<{ family: Family | null }> = ({ family }) 
   );
 };
 
-// Nevyřešené: všechny chyby před všemi nápady, pak podle priority (nejvyšší nahoře; bez priority = střední),
-// pak od nejstarší po nejnovější
-const byPriority = (a: FamilyFeedback, b: FamilyFeedback) =>
-  (a.kind === 'bug' ? 0 : 1) - (b.kind === 'bug' ? 0 : 1)
-  || (a.priority || 2) - (b.priority || 2)
-  || a.createdAt.localeCompare(b.createdAt);
+// Nevyřešené: chyby před nápady, pak priorita (nejvyšší nahoře), pak ruční pořadí / od nejstarší
+const byPriority = compareOpenFeedback;
 
 const fail = (err: unknown) => alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err)));
 
@@ -256,10 +253,43 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
   const doneKey = (i: FamilyFeedback) => i.doneAt || '9999';
   const done = items.filter(i => i.done).sort((a, b) => doneKey(b).localeCompare(doneKey(a)) || b.createdAt.localeCompare(a.createdAt));
 
-  const Row: React.FC<{ fb: FamilyFeedback }> = ({ fb }) => {
+  // Přetahování myší v seznamech nevyřešených (od členů / moje poznámky – každý zvlášť)
+  const [drag, setDrag] = useState<{ id: string; list: 'members' | 'mine' } | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const finishDrop = (list: FamilyFeedback[], listName: 'members' | 'mine') => {
+    if (drag && drag.list === listName && dropAt !== null) {
+      const patch = feedbackDropPatch(list, drag.id, dropAt);
+      if (patch) updateFeedback(drag.id, patch).catch(fail);
+    }
+    setDrag(null);
+    setDropAt(null);
+  };
+
+  // Pozn.: řádek je obyčejná funkce (ne komponenta), aby se při přetahování nepřekresloval nanovo
+  const row = (fb: FamilyFeedback, list?: FamilyFeedback[], listName?: 'members' | 'mine', index = 0) => {
     const cfg = KINDS.find(k => k.kind === fb.kind);
+    const draggable = !!list && !!listName;
+    const lineBefore = draggable && drag?.list === listName && dropAt === index && drag.id !== fb.id;
+    const lineAfter = draggable && drag?.list === listName && dropAt === index + 1 && index === list!.length - 1 && drag.id !== fb.id;
     return (
-      <li className={`py-2.5 flex items-start gap-2.5 ${fb.done ? 'opacity-60' : ''}`}>
+      <li
+        key={fb.id}
+        draggable={draggable}
+        onDragStart={draggable ? (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', fb.id); setDrag({ id: fb.id, list: listName! }); } : undefined}
+        onDragOver={draggable ? (e) => {
+          if (drag?.list !== listName) return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          const at = e.clientY < r.top + r.height / 2 ? index : index + 1;
+          if (at !== dropAt) setDropAt(at);
+        } : undefined}
+        onDrop={draggable ? (e) => { e.preventDefault(); finishDrop(list!, listName!); } : undefined}
+        onDragEnd={draggable ? () => { setDrag(null); setDropAt(null); } : undefined}
+        className={`py-2.5 flex items-start gap-2.5 relative ${fb.done ? 'opacity-60' : ''} ${drag?.id === fb.id ? 'opacity-40' : ''}`}
+      >
+        {lineBefore && <span className="absolute -top-px left-0 right-0 h-0.5 bg-indigo-500 rounded-full" />}
+        {lineAfter && <span className="absolute -bottom-px left-0 right-0 h-0.5 bg-indigo-500 rounded-full" />}
+        {draggable && <GripVertical className="w-4 h-4 mt-0.5 -mr-1.5 text-slate-300 cursor-grab shrink-0" aria-label="Přetažením změníš pořadí" />}
         <span className="mt-0.5">{cfg?.icon}</span>
         <div className="min-w-0 flex-1">
           <div className="text-xs text-slate-500">
@@ -277,6 +307,15 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
         >
           {fb.done ? <RotateCcw className="w-4 h-4" /> : <Check className="w-4 h-4" />}
         </button>
+        {!fb.done && (
+          <button
+            onClick={() => updateFeedback(fb.id, { kind: fb.kind === 'bug' ? 'idea' : 'bug' }).catch(fail)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+            title={fb.kind === 'bug' ? 'Změnit na nápad na zlepšení' : 'Změnit na chybu'}
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+          </button>
+        )}
         <button
           onClick={() => window.confirm(fb.fromUid === me ? 'Smazat tuto poznámku?' : 'Smazat tuto zpětnou vazbu?') && deleteFeedback(fb.id).catch(fail)}
           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
@@ -298,7 +337,7 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
           <p className="text-xs text-slate-400">Nic nevyřešeného. Členové můžou posílat nápady a chyby tady v záložce Rodina.</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {fromMembers.map(fb => <Row key={fb.id} fb={fb} />)}
+            {fromMembers.map((fb, i) => row(fb, fromMembers, 'members', i))}
           </ul>
         )}
       </div>
@@ -309,7 +348,7 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
         </h2>
         {mine.length > 0 && (
           <ul className="divide-y divide-slate-100">
-            {mine.map(fb => <Row key={fb.id} fb={fb} />)}
+            {mine.map((fb, i) => row(fb, mine, 'mine', i))}
           </ul>
         )}
         <SelfNoteForm family={family} />
@@ -321,7 +360,7 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
             <CheckCheck className="w-4 h-4 text-emerald-600" /> Vyřešené ({done.length})
           </h2>
           <ul className="divide-y divide-slate-100">
-            {done.map(fb => <Row key={fb.id} fb={fb} />)}
+            {done.map(fb => row(fb))}
           </ul>
         </div>
       )}

@@ -62,6 +62,7 @@ export interface FamilyFeedback {
   fromName: string;
   kind: FeedbackKind;
   priority?: FeedbackPriority; // nastaví autor; starší položky ji nemají (řadí se jako střední)
+  order?: number; // ruční pořadí od admina (přetažením); stejné měřítko jako čas odeslání v ms
   text: string;
   createdAt: string;
   done: boolean; // admin označil jako vyřešené
