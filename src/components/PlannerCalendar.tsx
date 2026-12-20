@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility, TutoringHolidayMode } from '../types';
+import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility, TutoringHolidayMode, TUTORING_PLACE_LABEL } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   createCalendarEvent, 
@@ -61,9 +61,11 @@ import { getActiveCacheId, TIMETABLE_CHANGED_EVENT } from '../data/schoolTimetab
 import { usesBuiltInTimetable } from '../services/classTimetableService';
 import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
+import { OPEN_TUTORING_CANCEL_EVENT } from './LibraryPrompts';
 import { sendEventNotices } from '../services/familyNoticeService';
 import { blockOf, dayHolidayLabels } from '../data/schoolHolidays';
 import { useHolidays } from '../data/useHolidays';
+import { getLibraryHours, libraryConflict, libraryIntervalsFor, loadLibraryHours, minToTime, subscribeLibraryHours } from '../services/libraryHoursService';
 
 interface PlannerProps {
   events: CalendarEvent[];
@@ -207,6 +209,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const { currentUser, userProfile, usersList, updateMyProfile } = useAuth();
   // Prázdniny a státní svátky (včetně jarních prázdnin rodiny)
   const { periods: holidayPeriods, blocks: holidayBlocks } = useHolidays();
+  // Otevírací doba knihovny (stáhne se nejvýš jednou za 6 h, jinak z mezipaměti)
+  const libraryHours = React.useSyncExternalStore(subscribeLibraryHours, getLibraryHours);
+  useEffect(() => { loadLibraryHours().catch(() => {}); }, []);
   const holidayLabelsOf = (dateStr: string) => dayHolidayLabels(dateStr, holidayPeriods);
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
@@ -248,6 +253,22 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const [showReschedulePicker, setShowReschedulePicker] = useState(false);
   // Fronta hodin doučování kolidujících s nově uloženým blokem "Nemůžu" (ID, chronologicky)
   const [unavailableQueue, setUnavailableQueue] = useState<string[]>([]);
+  // Okno „knihovna má zavřeno“ → „Zrušit hodinu“ otevře tady dialog zrušení dané hodiny
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const ev = eventsRef.current.find(x => x.id === (e as CustomEvent<string>).detail);
+      if (!ev) return;
+      setViewingEvent(null);
+      setShowReschedulePicker(false);
+      setSelectedCompensationBlock(null);
+      setCancelModalEvent(ev);
+    };
+    window.addEventListener(OPEN_TUTORING_CANCEL_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_TUTORING_CANCEL_EVENT, onOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [unavailableQueueTotal, setUnavailableQueueTotal] = useState(0);
   const [pendingCompensations, setPendingCompensations] = useState<PendingCompensation[]>([]);
   // Zvolený časový blok při upřesňování náhrady
@@ -552,6 +573,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   };
 
   const handlePlaceChange = (newPlace: TutoringPlace) => {
+    if (newPlace === 'cafe' && !editingEvent && isRecurring) {
+      alert('Kavárna je jen nouzovka pro jednu hodinu – opakované doučování tam naplánovat nejde. Vypni opakování, nebo zvol knihovnu či kancl.');
+      return;
+    }
     if (tutoringType === 'private' && newPlace === 'office') {
       alert('Pravidlo: Soukromá doučování nemohou probíhat v kanclu. Zvolte knihovnu nebo změňte typ na firma.');
       return;
@@ -709,6 +734,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     if (category === 'tutoring' && tutoringType === 'private' && tutoringPlace === 'office') {
       alert('Pravidlo: Soukromá doučování nemohou být v kanclu!');
       return;
+    }
+    if (category === 'tutoring' && tutoringPlace === 'cafe' && !editingEvent && isRecurring) {
+      alert('Kavárna je jen nouzovka pro jednu hodinu – opakované doučování tam naplánovat nejde.');
+      return;
+    }
+
+    // Knihovna musí mít v daný den a čas otevřeno (u úpravy jen při změně místa / data / času)
+    if (category === 'tutoring' && tutoringPlace === 'library' && (editingEvent || !isRecurring)) {
+      const changed = !editingEvent || editingEvent.tutoring?.place !== 'library' || eventDate !== editingEvent.date
+        || startTime !== (editingEvent.startTime || '') || endTime !== (editingEvent.endTime || '');
+      const lib = changed ? libraryConflict(eventDate, startTime, endTime, libraryHours) : null;
+      if (lib) {
+        alert(`${lib.message} Doučování v knihovně v tuhle dobu nejde – zvol jiný čas${tutoringType === 'company' ? ', kancl' : ''} nebo kavárnu.`);
+        return;
+      }
     }
 
     // Koho se akce týká (jen v rodině a jen u běžných akcí – doučování a „Nemůžu“ jsou vždy autora)
@@ -915,6 +955,28 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         // když to má člen o prázdninách „nikdy“, se termíny o prázdninách vůbec nevytvoří
         const holidaySkip = category === 'tutoring' ? userProfile?.tutoringHolidayMode === 'never' : skipHolidays;
         if (holidaySkip) occurrences = occurrences.filter(occ => !blockOf(occ.date, holidayBlocks));
+
+        // Knihovna: termíny, kdy má zavřeno (nebo v ten čas neotevřeno), se nevytvoří
+        if (category === 'tutoring' && tutoringPlace === 'library') {
+          const closed = occurrences
+            .map(occ => ({ occ, lib: libraryConflict(occ.date, occ.sTime, occ.eTime, libraryHours) }))
+            .filter(x => x.lib);
+          if (closed.length === occurrences.length && closed.length > 0) {
+            alert(`${closed[0].lib!.message} Doučování v knihovně v tuhle dobu nejde – zvol jiný čas${tutoringType === 'company' ? ' nebo kancl' : ''}.`);
+            setSaving(false);
+            return;
+          }
+          if (closed.length > 0) {
+            const proceed = window.confirm(
+              `Knihovna má v ${closed.length === 1 ? 'jednom termínu' : `${closed.length} termínech`} zavřeno, ${closed.length === 1 ? 'ten se nevytvoří' : 'ty se nevytvoří'}:\n${closed.slice(0, 4).map(x => x.lib!.message).join('\n')}${closed.length > 4 ? '\na další...' : ''}\n\nPokračovat?`
+            );
+            if (!proceed) {
+              setSaving(false);
+              return;
+            }
+            occurrences = occurrences.filter(occ => !closed.some(x => x.occ === occ));
+          }
+        }
 
         // Termíny doučování kolidující s bloky "Nemůžu" vynecháme
         if (category === 'tutoring') {
@@ -1195,6 +1257,15 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         }
       }
 
+      // Knihovna: soukromé doučování jen v otevírací době (jinde nesmí), firemní může do kanclu
+      const libOpen = libraryIntervalsFor(dStr, libraryHours);
+      const libraryFits = (start: number) => libOpen.some(i => start >= i.open && start + 60 <= i.close);
+      if (tutType === 'private') {
+        if (libOpen.length === 0) continue;
+        dayEarliestStartMin = Math.max(dayEarliestStartMin, Math.min(...libOpen.map(i => i.open)));
+        hardEndMinute = Math.min(hardEndMinute, Math.max(...libOpen.map(i => i.close)));
+      }
+
       // Pokud nejčasnější možný začátek + 60 min přesahuje hardEnd, v tento den už nelze nic stihnout
       if (dayEarliestStartMin + 60 > hardEndMinute) continue;
 
@@ -1232,7 +1303,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             const places: ('library' | 'office')[] = [];
             if (tutType === 'company') {
               places.push('office');
-              if (freeStart < 18 * 60) {
+              if (libraryFits(freeStart)) {
                 places.push('library');
               }
             } else {
@@ -1264,7 +1335,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           const places: ('library' | 'office')[] = [];
           if (tutType === 'company') {
             places.push('office');
-            if (freeStart < 18 * 60) {
+            if (libraryFits(freeStart)) {
               places.push('library');
             }
           } else {
@@ -1362,9 +1433,10 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
     const tut = ev.tutoring;
     const finalPlace = chosenPlace || tut.place || 'library';
 
-    // Kontrola: cokoliv končí později než 18:00, musí být v kanclu
-    if (eTime > '18:00' && finalPlace !== 'office') {
-      alert('Knihovna zavírá v 18:00. Lekce končící po 18:00 musí probíhat v kanclu!');
+    // Knihovna musí mít v ten den a čas otevřeno
+    const libProblem = finalPlace === 'library' ? libraryConflict(targetDate, sTime, eTime, libraryHours) : null;
+    if (libProblem) {
+      alert(`${libProblem.message} Hodinu tam naplánovat nejde${tut.type === 'company' ? ' – zvol kancl nebo jiný čas' : ' – zvol jiný čas'}.`);
       return;
     }
 
@@ -1424,7 +1496,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       setViewingEvent(null);
       setShowReschedulePicker(false);
       setSelectedCompensationBlock(null);
-      alert(`Náhradní hodina pro studenta ${tut.studentColor} byla úspěšně naplánována na ${format(new Date(targetDate + 'T12:00:00'), 'd. M. yyyy')} v ${sTime} (${finalPlace === 'office' ? 'Kancl' : 'Knihovna'})!`);
+      alert(`Náhradní hodina pro studenta ${tut.studentColor} byla úspěšně naplánována na ${format(new Date(targetDate + 'T12:00:00'), 'd. M. yyyy')} v ${sTime} (${TUTORING_PLACE_LABEL[finalPlace]})!`);
     } catch (err) {
       console.error(err);
       alert('Chyba při plánování náhrady.');
@@ -1968,7 +2040,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                               ? 'bg-slate-100 border-slate-200 text-slate-400 line-through' 
                               : `${colorCfg.lightBg} ${colorCfg.border} ${colorCfg.text}`
                           }`}
-                          title={`${ev.startTime ? ev.startTime + ' - ' : ''}${ev.title}${ev.tutoring ? ` [${ev.tutoring.subject}, ${ev.tutoring.place === 'library' ? 'Knihovna' : 'Kancl'}, Stav: ${statusCfg?.label || 'Nepřipraveno'}]` : ''}`}
+                          title={`${ev.startTime ? ev.startTime + ' - ' : ''}${ev.title}${ev.tutoring ? ` [${ev.tutoring.subject}, ${TUTORING_PLACE_LABEL[ev.tutoring.place] || 'Knihovna'}, Stav: ${statusCfg?.label || 'Nepřipraveno'}]` : ''}`}
                         >
                           <div className="flex items-center gap-1 truncate">
                             <span
@@ -2087,7 +2159,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                                 {tut.subject} • {tut.studentColor}
                               </span>
                               <span className="text-[10px] opacity-80 shrink-0">
-                                {tut.place === 'library' ? 'Knihovna' : 'Kancl'}
+                                {TUTORING_PLACE_LABEL[tut.place] || 'Knihovna'}
                               </span>
                             </div>
                           ) : (
@@ -2216,7 +2288,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                                 {tut.type === 'private' ? 'Soukromé' : 'Firma'}
                               </span>
                               <span className="px-1 py-0.2 rounded bg-white/70 border border-slate-200">
-                                {tut.place === 'library' ? 'Knihovna' : 'Kancl'}
+                                {TUTORING_PLACE_LABEL[tut.place] || 'Knihovna'}
                               </span>
                             </div>
                             {tut.preparedNote && (
@@ -2352,7 +2424,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                             </span>
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 flex items-center gap-0.5">
                               <MapPin className="w-3 h-3 text-slate-400" />
-                              {tut.place === 'library' ? 'Knihovna' : 'Kancl'}
+                              {TUTORING_PLACE_LABEL[tut.place] || 'Knihovna'}
                             </span>
 
                             {/* Badge stavu s dropdownem / akcemi */}
@@ -2653,7 +2725,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-0.5">
                         <span className="text-[10px] font-bold text-slate-400 uppercase">Typ a místo</span>
                         <div className="font-semibold text-slate-800">
-                          {tut.type === 'private' ? 'Soukromé' : 'Firma'} • {tut.place === 'library' ? 'Knihovna' : 'Kancl'}
+                          {tut.type === 'private' ? 'Soukromé' : 'Firma'} • {TUTORING_PLACE_LABEL[tut.place] || 'Knihovna'}
                         </div>
                       </div>
 
@@ -2983,8 +3055,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                               setCompensationDuration(60);
                               // Pokud blok končí po 18:00 nebo začíná po 17:00 pro 60m lekci
                               const defEnd = toTimeStr(blk.startMin + 60);
-                              const mustOffice = defEnd > '18:00';
-                              setCompensationChosenPlace(mustOffice ? 'office' : (tut?.place || 'library'));
+                              const mustOffice = !blk.allowedPlaces.includes('library') || !!libraryConflict(blk.date, blk.startTime, defEnd, libraryHours);
+                              setCompensationChosenPlace(mustOffice ? 'office' : (tut?.place === 'office' ? 'office' : 'library'));
                             }}
                             className="w-full p-3 rounded-2xl border border-slate-200 bg-white hover:bg-indigo-50/70 hover:border-indigo-300 transition cursor-pointer text-left flex items-center justify-between text-xs group shadow-2xs"
                           >
@@ -3085,7 +3157,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                             setCompensationChosenStart(newStart);
                             // Pokud konec přesahuje 18:00, automaticky přepneme na kancl
                             const endMin = toMin(newStart) + compensationDuration;
-                            if (endMin > 18 * 60) {
+                            if (libraryConflict(selectedCompensationBlock.date, newStart, toTimeStr(endMin), libraryHours)) {
                               setCompensationChosenPlace('office');
                             }
                           }}
@@ -3107,7 +3179,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     {(() => {
                       const curEndMin = toMin(compensationChosenStart || selectedCompensationBlock.startTime) + compensationDuration;
                       const curEndStr = toTimeStr(curEndMin);
-                      const endsAfter18 = curEndStr > '18:00';
+                      const libProblem = libraryConflict(selectedCompensationBlock.date, compensationChosenStart || selectedCompensationBlock.startTime, curEndStr, libraryHours);
+                      const endsAfter18 = !!libProblem; // knihovna v tu dobu nemá otevřeno
+                      const libDayHours = libraryIntervalsFor(selectedCompensationBlock.date, libraryHours).map(i => `${minToTime(i.open)}–${minToTime(i.close)}`).join(', ') || 'zavřeno';
                       const isCompany = tut?.type === 'company';
 
                       return (
@@ -3130,7 +3204,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                               }`}
                             >
                               <span>Knihovna</span>
-                              <span className="text-[10px] font-normal opacity-80">(do 18:00)</span>
+                              <span className="text-[10px] font-normal opacity-80">({libDayHours})</span>
                             </button>
 
                             <button
@@ -3153,7 +3227,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                           {endsAfter18 && (
                             <div className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium">
                               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                              <span>Hodina končí po 18:00 (kdy knihovna zavírá), proto musí proběhnout v kanclu.</span>
+                              <span>{libProblem?.message} Hodina proto musí proběhnout v kanclu.</span>
                             </div>
                           )}
 
@@ -3399,7 +3473,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                         Místo konání *
                       </label>
-                      <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+                      <div className="grid grid-cols-3 gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
                         <button
                           type="button"
                           onClick={() => handlePlaceChange('library')}
@@ -3423,6 +3497,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                           title={tutoringType === 'private' ? 'Soukromá doučování nemohou být v kanclu' : ''}
                         >
                           Kancl
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePlaceChange('cafe')}
+                          disabled={!editingEvent && isRecurring}
+                          className={`py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+                            tutoringPlace === 'cafe'
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : !editingEvent && isRecurring
+                              ? 'text-slate-300 cursor-not-allowed line-through'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                          title={!editingEvent && isRecurring ? 'Kavárna je jen nouzovka pro jednu hodinu – ne pro opakované doučování' : 'Jednorázová nouzovka'}
+                        >
+                          Kavárna
                         </button>
                       </div>
                     </div>

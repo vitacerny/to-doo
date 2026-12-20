@@ -107,6 +107,11 @@ function stateHolidays(year: number): HolidayPeriod[] {
   ];
 }
 
+/** Název státního svátku v daný den (nebo null) */
+export function stateHolidayName(date: string): string | null {
+  return stateHolidays(Number(date.slice(0, 4))).find(h => h.start === date)?.name || null;
+}
+
 /** Školní rok, do kterého datum patří ('2026/2027' od září 2026 do srpna 2027) */
 export const schoolYearOf = (date: string) => {
   const [y, m] = date.split('-').map(Number);

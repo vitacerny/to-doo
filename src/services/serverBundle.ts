@@ -4,3 +4,4 @@ export * from './suplovaniService';
 export * from './departureService';
 export { PERIODS } from '../data/schoolTimetable';
 export { setSpringChoices, noSchoolLabels } from '../data/schoolHolidays';
+export { parseLibraryHoursHtml, libraryConflict, DEFAULT_LIBRARY_HOURS } from './libraryHoursService';

@@ -11,6 +11,7 @@ import { MemberIntro, PLANNER_SUBTAB_EVENT } from './components/MemberIntro';
 import { FamilyNotices } from './components/FamilyNotices';
 import { RotationPrompt } from './components/RotationPrompt';
 import { HolidayPrompts } from './components/HolidayPrompts';
+import { LibraryPrompts, OPEN_TUTORING_CANCEL_EVENT } from './components/LibraryPrompts';
 import { setSpringChoices } from './data/schoolHolidays';
 import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries, hasCookies } from './services/familyService';
@@ -476,6 +477,11 @@ export const App: React.FC = () => {
       {/* Průvodce pro nové členy rodiny a novinky („Teď umíme i tohle!“) */}
       <RotationPrompt />
       <HolidayPrompts events={calendarEvents} family={family} />
+      <LibraryPrompts events={calendarEvents} onOpenCancel={(id) => {
+        setCurrentModule('planner');
+        setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50);
+        setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_TUTORING_CANCEL_EVENT, { detail: id })), 150);
+      }} />
       <FamilyNotices
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}

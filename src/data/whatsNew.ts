@@ -13,15 +13,26 @@ export interface WhatsNewEntry {
 // Komu se novinka ukáže:
 //   'rotation' = členům, jejichž rozvrh má hodiny střídané po týdnech (T1/T2/T3)
 //   'cookies'  = členům, kterým admin zapnul záložku Cukroví
-export type NewsAudience = 'rotation' | 'cookies';
+//   'tutoring' = členům, kteří mají v plánovači doučování
+export type NewsAudience = 'rotation' | 'cookies' | 'tutoring';
 
 /** Co o členovi víme pro výběr novinek */
 export interface NewsContext {
   rotation: boolean;
   cookies: boolean;
+  tutoring: boolean;
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    id: '2026-12-21-knihovna',
+    date: '2026-12-21',
+    audience: 'tutoring',
+    items: [
+      "Plánovač zná otevírací dobu knihovny (Volný výběr) i se svátky, Vánoci a zavíracími dny – doučování do knihovny v době, kdy má zavřeno, už nejde naplánovat.",
+      "Když tvoje doučování v knihovně padne do doby, kdy má zavřeno, appka se tě až 14 dní předem zeptá, co s ním: zrušit, přesunout do kanclu (jen firemní), nebo jednorázově do kavárny. S oznámeními zapnutými přijde i upozornění na telefon.",
+    ],
+  },
   {
     id: '2026-12-21-rozvrh-navic',
     date: '2026-12-21',

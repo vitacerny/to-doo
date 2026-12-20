@@ -181,7 +181,8 @@ export interface ChristmasGift {
 export type EventCategory = 'event' | 'task' | 'meeting' | 'tutoring' | 'reminder' | 'personal' | 'unavailable';
 
 export type TutoringType = 'private' | 'company'; // soukromé / firma
-export type TutoringPlace = 'library' | 'office'; // knihovna / kancl
+export type TutoringPlace = 'library' | 'office' | 'cafe'; // knihovna / kancl / kavárna (jen jednorázová nouzovka)
+export const TUTORING_PLACE_LABEL: Record<TutoringPlace, string> = { library: 'Knihovna', office: 'Kancl', cafe: 'Kavárna' };
 export type TutoringGoal = 'exam' | 'continuous'; // přijímačkové / průběžné
 
 export type TutoringStatus = 

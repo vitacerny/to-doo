@@ -47,6 +47,14 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: node family-notices.mjs || echo "Upozornění skončila s chybou."
 
+      # Doučování v knihovně, když má knihovna zavřeno (push lektorovi, kontrola přes den zhruba jednou za hodinu)
+      - name: Zavřená knihovna
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: node library-closures.mjs || echo "Kontrola knihovny skončila s chybou."
+
       - name: Souhrny členů
         working-directory: scripts
         env:

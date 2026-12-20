@@ -2,14 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, ChevronRight, ChevronLeft, X, Calendar, GraduationCap, Newspaper, Gift, Cookie, Users, Bell, PartyPopper, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LATEST_WHATS_NEW_ID, NewsContext, unseenWhatsNew } from '../data/whatsNew';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { FamilyTimetable } from '../types';
 import { fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
 
 /** Co o členovi víme pro výběr novinek (např. jestli má v rozvrhu střídané hodiny T1/T2/T3) */
 async function loadNewsContext(uid: string): Promise<Omit<NewsContext, 'cookies'>> {
-  const ctx: Omit<NewsContext, 'cookies'> = { rotation: false };
+  const ctx: Omit<NewsContext, 'cookies'> = { rotation: false, tutoring: false };
+  try {
+    const t = await getDocs(query(collection(db, 'calendar_events'), where('userId', '==', uid), where('category', '==', 'tutoring'), limit(1)));
+    ctx.tutoring = !t.empty;
+  } catch (err) {
+    console.warn('Novinky: doučování člena se nepodařilo zjistit:', err);
+  }
   try {
     const snap = await getDoc(doc(db, 'family_timetables', uid));
     const t = snap.exists() ? (snap.data() as FamilyTimetable) : null;

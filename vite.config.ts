@@ -13,6 +13,12 @@ export default defineConfig({
       interval: 1000,
     },
     proxy: {
+      // otevírací doba Krajské knihovny Vysočiny
+      '/api-knihovna': {
+        target: 'https://www.kkvysociny.cz',
+        changeOrigin: true,
+        rewrite: () => '/oteviraci-doba'
+      },
       '/api-suplovani': {
         target: 'https://ghb.bakalari.cz',
         changeOrigin: true,
