@@ -65,6 +65,14 @@ export const deleteProject = async (projectId: string) => {
   await deleteDoc(doc(db, 'projects', projectId));
 };
 
+/** Uzavření projektu / vrácení mezi rozdělané (smí jen zakladatel – hlídají i pravidla) */
+export const setProjectDone = async (projectId: string, done: boolean) => {
+  await updateDoc(doc(db, 'projects', projectId), {
+    done,
+    doneAt: done ? new Date().toISOString() : deleteField()
+  });
+};
+
 export const addProjectMember = async (projectId: string, userUid: string) => {
   const projectRef = doc(db, 'projects', projectId);
   await updateDoc(projectRef, {

@@ -1,20 +1,22 @@
 import React, { useState } from 'react';
-import { Project } from '../types';
+import { Project, Task } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { createProject, deleteProject } from '../services/firestoreService';
-import { FolderKanban, Plus, Sparkles, Trash2, ArrowRight } from 'lucide-react';
+import { FolderKanban, Plus, Sparkles, Trash2, ArrowRight, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface DashboardProps {
   projects: Project[];
+  tasks: Task[]; // úkoly všech projektů (postup na kartě)
   onSelectProject: (p: Project) => void;
 }
 
-export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject }) => {
+export const Dashboard: React.FC<DashboardProps> = ({ projects, tasks, onSelectProject }) => {
   const { userProfile, currentUser } = useAuth();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showFinished, setShowFinished] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,6 +50,67 @@ export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject 
       console.error(err);
       alert('Chyba při mazání projektu.');
     }
+  };
+
+  const active = projects.filter(p => !p.done);
+  const finished = projects.filter(p => p.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+
+  const card = (proj: Project) => {
+    const list = tasks.filter(t => t.projectId === proj.id);
+    const total = list.length;
+    const finishedTasks = list.filter(t => t.status === 'done').length;
+    return (
+      <div
+        key={proj.id}
+        onClick={() => onSelectProject(proj)}
+        className="group bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm hover:shadow-xl hover:border-blue-400 transition-all cursor-pointer flex flex-col justify-between"
+      >
+        <div>
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div className={`p-3 rounded-xl transition-colors ${proj.done ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white'}`}>
+              {proj.done ? <CheckCircle className="w-6 h-6" /> : <FolderKanban className="w-6 h-6" />}
+            </div>
+            {proj.ownerId === currentUser?.uid && (
+              <button
+                onClick={(e) => handleDelete(e, proj.id)}
+                className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                title="Smazat projekt"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <h3 className="font-bold text-slate-800 text-lg group-hover:text-blue-600 transition">
+            {proj.name}
+          </h3>
+          {proj.description && (
+            <p className="text-xs text-slate-500 mt-1.5 line-clamp-2">
+              {proj.description}
+            </p>
+          )}
+        </div>
+
+        {total > 0 && (
+          <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex-1 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+              <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${Math.round((finishedTasks / total) * 100)}%` }} />
+            </div>
+            <span>Úkoly <strong className="text-slate-700">{finishedTasks}/{total}</strong></span>
+          </div>
+        )}
+        <div className="flex items-center justify-between pt-6 border-t border-slate-100 mt-6 text-xs text-slate-400 font-medium">
+          <span>
+            {proj.done && proj.doneAt
+              ? `Dokončeno: ${new Date(proj.doneAt).toLocaleDateString('cs-CZ')}`
+              : `Vytvořeno: ${new Date(proj.createdAt).toLocaleDateString('cs-CZ')}`}
+          </span>
+          <span className="flex items-center gap-1 text-blue-600 group-hover:translate-x-1 transition font-semibold">
+            Otevřít <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -114,46 +177,28 @@ export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject 
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {projects.map((proj) => (
-            <div
-              key={proj.id}
-              onClick={() => onSelectProject(proj)}
-              className="group bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm hover:shadow-xl hover:border-blue-400 transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="p-3 bg-blue-50 text-blue-600 rounded-xl group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                    <FolderKanban className="w-6 h-6" />
-                  </div>
-                  {proj.ownerId === currentUser?.uid && (
-                    <button
-                      onClick={(e) => handleDelete(e, proj.id)}
-                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                      title="Smazat projekt"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+          {active.map(card)}
+          {active.length === 0 && <p className="text-sm text-slate-500">Žádný rozdělaný projekt – všechny jsou hotové.</p>}
+        </div>
+      )}
 
-                <h3 className="font-bold text-slate-800 text-lg group-hover:text-blue-600 transition">
-                  {proj.name}
-                </h3>
-                {proj.description && (
-                  <p className="text-xs text-slate-500 mt-1.5 line-clamp-2">
-                    {proj.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-6 border-t border-slate-100 mt-6 text-xs text-slate-400 font-medium">
-                <span>Vytvořeno: {new Date(proj.createdAt).toLocaleDateString('cs-CZ')}</span>
-                <span className="flex items-center gap-1 text-blue-600 group-hover:translate-x-1 transition font-semibold">
-                  Otevřít <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
+      {/* Hotové projekty (uzavřel je zakladatel) – dole a sbalené */}
+      {finished.length > 0 && (
+        <div className="mt-10">
+          <button
+            type="button"
+            onClick={() => setShowFinished(v => !v)}
+            aria-expanded={showFinished}
+            className="flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+          >
+            {showFinished ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            Hotové ({finished.length})
+          </button>
+          {showFinished && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-4">
+              {finished.map(card)}
             </div>
-          ))}
+          )}
         </div>
       )}
 

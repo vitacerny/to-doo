@@ -474,7 +474,7 @@ export const App: React.FC = () => {
           />
         ) : selectedProject ? (
           <ProjectDetail
-            project={selectedProject}
+            project={projects.find(p => p.id === selectedProject.id) || selectedProject}
             tasks={tasks}
             sections={sections}
             onBack={() => setSelectedProject(null)}
@@ -482,6 +482,7 @@ export const App: React.FC = () => {
         ) : (
           <Dashboard
             projects={projects}
+            tasks={allProjectTasks}
             onSelectProject={(p) => setSelectedProject(p)}
           />
         )}

@@ -101,7 +101,10 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
       // členové smí projekt upravovat (název, členy), vlastníka ale nikdo nepřepíše
       allow update: if canAccessProject(resource.data)
-        && request.resource.data.ownerId == resource.data.ownerId;
+        && request.resource.data.ownerId == resource.data.ownerId
+        // uzavřít projekt (hotový) a vrátit ho zpátky smí jen zakladatel
+        && (resource.data.ownerId == request.auth.uid
+            || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['done', 'doneAt']));
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
     }
 

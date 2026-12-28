@@ -28,6 +28,14 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-28-hotove-projekty',
+    date: '2026-12-28',
+    items: [
+      "Hotový projekt teď může ten, kdo ho založil, uzavřít tlačítkem „Označit projekt jako hotový“. Přesune se dolů mezi Hotové a jde kdykoli vrátit.",
+      "Na kartě projektu hned vidíš, kolik úkolů už je splněných.",
+    ],
+  },
+  {
     id: '2026-12-28-mazani-ukolu',
     date: '2026-12-28',
     items: [

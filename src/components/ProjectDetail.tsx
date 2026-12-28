@@ -12,9 +12,10 @@ import {
   Layers, 
   Plus, 
   CheckCircle, 
+  RotateCcw,
   Users
 } from 'lucide-react';
-import { createTask } from '../services/firestoreService';
+import { createTask, setProjectDone } from '../services/firestoreService';
 import { auth } from '../firebase';
 
 interface ProjectDetailProps {
@@ -39,6 +40,24 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
   const totalTasks = tasks.length;
   const doneTasks = tasks.filter((t) => t.status === 'done').length;
   const progressPercent = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+
+  // Uzavřít projekt (a vrátit ho zpátky) smí jen ten, kdo ho založil
+  const isOwner = project.ownerId === auth.currentUser?.uid;
+  const allDone = totalTasks > 0 && doneTasks === totalTasks;
+  const [closing, setClosing] = useState(false);
+  const handleToggleDone = async () => {
+    const left = totalTasks - doneTasks;
+    if (!project.done && left > 0 && !window.confirm(`V projektu zbývají nedokončené úkoly (${left}). Opravdu ho označit jako hotový?`)) return;
+    setClosing(true);
+    try {
+      await setProjectDone(project.id, !project.done);
+    } catch (err) {
+      console.error(err);
+      alert('Změna se nepodařila: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setClosing(false);
+    }
+  };
 
   const handleCreateNewTask = async () => {
     const defaultSectionId = sections[0]?.id || 'general';
@@ -90,6 +109,12 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                 {project.name}
               </h1>
+              {project.done && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold shrink-0">
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  Hotovo{project.doneAt ? ` ${new Date(project.doneAt).toLocaleDateString('cs-CZ')}` : ''}
+                </span>
+              )}
             </div>
             {project.description && (
               <p className="text-sm text-slate-500 mt-1 max-w-2xl">
@@ -99,6 +124,22 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isOwner && (
+              <button
+                onClick={handleToggleDone}
+                disabled={closing}
+                className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border shadow-sm transition cursor-pointer disabled:opacity-50 ${
+                  !project.done && allDone
+                    ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300'
+                }`}
+              >
+                {project.done
+                  ? <><RotateCcw className="w-4 h-4 text-slate-500" /> Vrátit mezi rozdělané</>
+                  : <><CheckCircle className={`w-4 h-4 ${allDone ? '' : 'text-emerald-600'}`} /> Označit projekt jako hotový</>}
+              </button>
+            )}
+
             <button
               onClick={() => setShowMemberManager(true)}
               className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 hover:border-slate-300 shadow-sm transition cursor-pointer"

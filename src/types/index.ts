@@ -141,6 +141,8 @@ export interface Project {
   description: string;
   ownerId: string;
   members: string[]; // list of user uids
+  done?: boolean; // zakladatel projekt uzavřel (v přehledu je mezi „Hotové“)
+  doneAt?: string;
   createdAt: string;
 }
 
