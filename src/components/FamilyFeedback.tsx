@@ -542,8 +542,6 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
     return (
       <li
         key={fb.id}
-        draggable={draggable}
-        onDragStart={draggable ? (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', fb.id); setDrag({ id: fb.id, list: listName! }); } : undefined}
         onDragOver={draggable ? (e) => {
           if (drag?.list !== listName) return;
           e.preventDefault();
@@ -557,7 +555,23 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
       >
         {lineBefore && <span className="absolute -top-px left-0 right-0 h-0.5 bg-indigo-500 rounded-full" />}
         {lineAfter && <span className="absolute -bottom-px left-0 right-0 h-0.5 bg-indigo-500 rounded-full" />}
-        {draggable && <GripVertical className="w-4 h-4 mt-0.5 -mr-1.5 text-slate-300 cursor-grab shrink-0" aria-label="Přetažením změníš pořadí" />}
+        {/* Táhne se jen za úchyt – kdyby byl draggable celý řádek, nešel by označit a zkopírovat text */}
+        {draggable && (
+          <span
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', fb.id);
+              const li = e.currentTarget.closest('li');
+              if (li) e.dataTransfer.setDragImage(li, 10, 16);
+              setDrag({ id: fb.id, list: listName! });
+            }}
+            className="mt-0.5 -mr-1.5 text-slate-300 hover:text-slate-500 cursor-grab shrink-0"
+            title="Přetažením změníš pořadí"
+          >
+            <GripVertical className="w-4 h-4" />
+          </span>
+        )}
         <span className="mt-0.5">{cfg?.icon}</span>
         <div className="min-w-0 flex-1">
           <div className="text-xs text-slate-500">
