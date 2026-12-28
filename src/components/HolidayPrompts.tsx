@@ -8,6 +8,7 @@ import {
   todayIso, schoolYearOf, springKey, springWeeksFor, blockOf, rangeText, PRAGUE_NOTES, HolidayBlock
 } from '../data/schoolHolidays';
 import { useHolidays } from '../data/useHolidays';
+import { canEditEvent } from '../services/eventAccess';
 import { setFamilySpringBreak } from '../services/familyService';
 import { deleteCalendarEvent, rebalanceTutoringSeries, updateCalendarEvent } from '../services/firestoreService';
 
@@ -55,7 +56,7 @@ export const HolidayPrompts: React.FC<{ events: CalendarEvent[]; family: Family 
   const [picking, setPicking] = useState<Set<string> | null>(null); // doučování „vybrat jednotlivě“: id hodin, které zůstanou
   const [doneLocal, setDoneLocal] = useState<Set<string>>(new Set()); // rozhodnuté v této relaci (než se uloží profil)
 
-  const own = useMemo(() => events.filter(e => e.userId === uid && !e.familyOwnerName), [events, uid]);
+  const own = useMemo(() => events.filter(e => e.userId === uid && !e.familyOwnerName && canEditEvent(e, uid)), [events, uid]);
   const inHoliday = (e: CalendarEvent) => e.date >= today && !!blockOf(e.date, blocks);
 
   // „O prázdninách nikdy“: termíny sérií o prázdninách se zruší samy (i když se později doplní jarní prázdniny)

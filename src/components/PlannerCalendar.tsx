@@ -63,6 +63,8 @@ import { shareCompensationOptions } from '../services/compensationShare';
 import { PLANNER_SUBTAB_EVENT } from './MemberIntro';
 import { OPEN_TUTORING_CANCEL_EVENT, TUTORING_CANCEL_CLOSED_EVENT } from './LibraryPrompts';
 import { sendEventNotices } from '../services/familyNoticeService';
+import { activeEditors, canEditEvent } from '../services/eventAccess';
+import { deleteSharedEvents, updateSharedEvent } from '../services/sharedEventService';
 import { blockOf, dayHolidayLabels } from '../data/schoolHolidays';
 import { useHolidays } from '../data/useHolidays';
 import { getLibraryHours, libraryConflict, libraryIntervalsFor, loadLibraryHours, minToTime, subscribeLibraryHours } from '../services/libraryHoursService';
@@ -316,8 +318,14 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const memberName = (uid: string) => familyMembers.find(m => m.uid === uid)?.displayName || 'člen rodiny';
   // Týká se akce přihlášeného? (bez seznamu = jen autora)
   const concernsMe = (ev: CalendarEvent) => !ev.participants || ev.participants.includes(currentUser?.uid || '');
-  // detail události jiného člena rodiny (jen ke čtení)
-  const [viewingFamilyEvent, setViewingFamilyEvent] = useState<CalendarEvent | null>(null);
+  // Smí přihlášený akci měnit? (vlastní, nebo cizí, kterou potvrdil v okně upozornění)
+  const canEdit = (ev: CalendarEvent) => canEditEvent(ev, currentUser?.uid);
+  // detail události jiného člena rodiny a vlastní akce, kterou převzal někdo z označených;
+  // bere se vždy aktuální verze (práva i obsah se můžou změnit, když je okno otevřené)
+  const [viewingFamilyId, setViewingFamilyEvent] = useState<CalendarEvent | null>(null);
+  const viewingFamilyEvent = viewingFamilyId
+    ? familyEvents.find(e => e.id === viewingFamilyId.id) || events.find(e => e.id === viewingFamilyId.id) || null
+    : null;
   // „Zobrazit jen moje“ – skryje události ostatních členů rodiny (pamatuje si to zařízení)
   const [onlyMine, setOnlyMine] = useState(() => localStorage.getItem('planner_only_mine') === '1');
   const toggleOnlyMine = () => setOnlyMine(v => {
@@ -529,7 +537,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // Otevře zobrazení detailu (pouze info + akční tlačítka)
   const handleOpenDetailModal = (ev: CalendarEvent, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (ev.familyOwnerName) {
+    if (ev.familyOwnerName || !canEdit(ev)) {
       setViewingFamilyEvent(ev);
       return;
     }
@@ -538,10 +546,11 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
   const handleOpenEditModal = (ev: CalendarEvent, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (ev.familyOwnerName) return; // cizí událost se needituje
+    if (!canEdit(ev)) return;
     setViewingEvent(null);
+    setViewingFamilyEvent(null);
     setEditingEvent(ev);
-    setTitle(ev.title);
+    setTitle(ev.sharedSource?.title ?? ev.title);
     setDescription(ev.description || '');
     setEventDate(ev.date);
     setStartTime(ev.startTime || '16:30');
@@ -820,6 +829,40 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         ? mapColorNameToKey(studentColor)
         : category === 'unavailable' ? 'slate' : color;
 
+      // Práva se mohla změnit, když byl formulář otevřený (akci mezitím někdo převzal nebo smazal)
+      if (editingEvent) {
+        const live = (editingEvent.sharedSource ? familyEvents : events).find(x => x.id === editingEvent.id);
+        if (!live || !canEdit(live)) {
+          alert(live ? 'Tuhle akci už upravovat nemůžeš – mají ji na starosti označení členové, kteří ji potvrdili.' : 'Tahle akce už v kalendáři není.');
+          setIsModalOpen(false);
+          return;
+        }
+      }
+
+      // AKCE OD JINÉHO ČLENA RODINY (přihlášený ji potvrdil, takže ji smí měnit)
+      if (editingEvent?.sharedSource && pp) {
+        await updateSharedEvent(editingEvent, {
+          title: title.trim(),
+          description: description.trim(),
+          date: eventDate,
+          startTime: startTime || undefined,
+          endTime: endTime || undefined,
+          color: finalColor,
+          category,
+          visibility,
+          participants: pp
+        });
+        const added = pp.filter(u => !(editingEvent.participants || []).includes(u));
+        if (added.length && userProfile) {
+          sendEventNotices(userProfile, added, {
+            title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined, changed: true,
+            eventId: editingEvent.sharedSource.eventId
+          }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
+        }
+        setIsModalOpen(false);
+        return;
+      }
+
       // EDITACE JEDNÉ EXISTUJÍCÍ UDÁLOSTI
       if (editingEvent) {
         // Kontrola povoleného přechodu stavu dopředu
@@ -887,7 +930,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           const added = pp.filter(u => !before.includes(u));
           if (added.length) {
             sendEventNotices(userProfile, added, {
-              title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined, changed: true
+              title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined, changed: true, eventId: editingEvent.id
             }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
           }
         }
@@ -1064,7 +1107,8 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
         if (pp && userProfile && occurrences.length) {
           const first = occurrences[0];
           sendEventNotices(userProfile, pp, {
-            title: title.trim(), date: first.date, startTime: first.sTime || undefined, endTime: first.eTime || undefined, recurring: occurrences.length > 1
+            title: title.trim(), date: first.date, startTime: first.sTime || undefined, endTime: first.eTime || undefined, recurring: occurrences.length > 1,
+            lastDate: occurrences[occurrences.length - 1].date, seriesId
           }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
         }
 
@@ -1101,7 +1145,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
           targetPreparationNote: targetPreparationNote.trim() || undefined
         } : undefined;
 
-        await createCalendarEvent({
+        const newEventId = await createCalendarEvent({
           userId: currentUser.uid,
           title: category === 'tutoring' ? `Doučování ${finalSubject} (${studentColor.trim()})` : title.trim(),
           description: description.trim(),
@@ -1119,7 +1163,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
 
         if (pp && userProfile) {
           sendEventNotices(userProfile, pp, {
-            title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined
+            title: title.trim(), date: eventDate, startTime: startTime || undefined, endTime: endTime || undefined, eventId: newEventId
           }).catch(err => console.warn('Upozornění členům se nepodařilo odeslat:', err));
         }
 
@@ -1139,7 +1183,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
       setIsModalOpen(false);
     } catch (err) {
       console.error(err);
-      alert('Chyba při ukládání záznamu.');
+      alert(editingEvent?.sharedSource && err instanceof Error ? `Uložení se nepodařilo: ${err.message}` : 'Chyba při ukládání záznamu.');
     } finally {
       setSaving(false);
     }
@@ -1513,9 +1557,21 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   };
 
   const handleDeleteEvent = async (id: string, e?: React.MouseEvent) => {
-    if (id.startsWith('fam_')) { e?.stopPropagation(); return; }
     e?.stopPropagation();
-    if (!window.confirm('Opravdu chcete smazat tuto událost?')) return;
+    const target = [...events, ...familyEvents].find(x => x.id === id);
+    if (!target || !canEdit(target)) return;
+    if (!window.confirm(target.sharedSource ? 'Opravdu smazat tuto akci? Zmizí všem, kterých se týká.' : 'Opravdu chcete smazat tuto událost?')) return;
+    if (target.sharedSource) {
+      try {
+        await deleteSharedEvents([target]);
+        setViewingFamilyEvent(null);
+        if (editingEvent?.id === id) setIsModalOpen(false);
+      } catch (err) {
+        console.error(err);
+        alert('Smazání se nepodařilo: ' + (err instanceof Error ? err.message : String(err)));
+      }
+      return;
+    }
     try {
       const evToDelete = events.find(e => e.id === id);
       recordFreedOffice(evToDelete);
@@ -1544,13 +1600,16 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   // starší termíny zůstanou
   const handleCancelSeries = async (ev: CalendarEvent) => {
     if (!ev.recurringSeriesId) return;
-    const toDelete = events.filter(e => e.recurringSeriesId === ev.recurringSeriesId && e.date >= ev.date);
+    const toDelete = (ev.sharedSource ? familyEvents : events)
+      .filter(e => e.recurringSeriesId === ev.recurringSeriesId && e.date >= ev.date && canEdit(e));
     if (toDelete.length === 0) return;
     const from = format(new Date(ev.date + 'T12:00:00'), 'd. M. yyyy');
-    if (!window.confirm(`Zrušit opakovanou událost „${ev.title}“ od ${from} dál?\n\nSmaže se ${toDelete.length} ${toDelete.length === 1 ? 'termín' : toDelete.length < 5 ? 'termíny' : 'termínů'}, starší termíny zůstanou.`)) return;
+    if (!window.confirm(`Zrušit opakovanou událost „${ev.sharedSource?.title ?? ev.title}“ od ${from} dál?\n\nSmaže se ${toDelete.length} ${toDelete.length === 1 ? 'termín' : toDelete.length < 5 ? 'termíny' : 'termínů'}, starší termíny zůstanou.`)) return;
     try {
-      for (const e of toDelete) await deleteCalendarEvent(e.id);
+      if (ev.sharedSource) await deleteSharedEvents(toDelete);
+      else for (const e of toDelete) await deleteCalendarEvent(e.id);
       setViewingEvent(null);
+      setViewingFamilyEvent(null);
     } catch (err) {
       console.error(err);
       alert('Při rušení série nastala chyba – některé termíny možná zůstaly.');
@@ -1600,9 +1659,13 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   };
 
   const handleToggleDone = async (ev: CalendarEvent, e: React.MouseEvent) => {
-    if (ev.familyOwnerName) { e.stopPropagation(); return; }
     e.stopPropagation();
+    if (!canEdit(ev)) return;
     try {
+      if (ev.sharedSource) {
+        await updateSharedEvent(ev, { isDone: !ev.isDone });
+        return;
+      }
       await updateCalendarEvent(ev.id, { isDone: !ev.isDone });
     } catch (err) {
       console.error(err);
@@ -2548,9 +2611,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     </div>
                   </div>
 
-                  {ev.familyOwnerName ? (
+                  {!canEdit(ev) ? (
                     <span className="text-[10px] font-bold text-slate-400 flex items-center gap-1 shrink-0">
-                      <Users className="w-3.5 h-3.5" /> {ev.familyOwnerName}
+                      <Users className="w-3.5 h-3.5" /> {ev.familyOwnerName || activeEditors(ev).map(memberName).join(', ')}
                     </span>
                   ) : (
                   <div className="flex items-center gap-1">
@@ -2649,9 +2712,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5" /> {viewingFamilyEvent.familyOwnerName}
+                  <Users className="w-3.5 h-3.5" /> {viewingFamilyEvent.familyOwnerName || 'Zadáno tebou'}
                 </div>
-                <h3 className="text-base font-extrabold text-slate-900">{viewingFamilyEvent.title}</h3>
+                <h3 className="text-base font-extrabold text-slate-900">{viewingFamilyEvent.sharedSource?.title || viewingFamilyEvent.title}</h3>
               </div>
               <button onClick={() => setViewingFamilyEvent(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" title="Zavřít">
                 <X className="w-5 h-5" />
@@ -2668,7 +2731,32 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                 </div>
               )}
             </div>
-            <p className="text-[11px] text-slate-400">Událost jiného člena rodiny – upravit ji může jen on.</p>
+            {canEdit(viewingFamilyEvent) ? (
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                {viewingFamilyEvent.recurringSeriesId && (
+                  <button type="button" onClick={() => handleCancelSeries(viewingFamilyEvent)} className="px-3 py-2 rounded-xl border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-50 cursor-pointer">
+                    Zrušit opakování
+                  </button>
+                )}
+                <button type="button" onClick={() => handleDeleteEvent(viewingFamilyEvent.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-50 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" /> Smazat
+                </button>
+                <button type="button" onClick={() => handleOpenEditModal(viewingFamilyEvent)} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer">
+                  <Edit3 className="w-3.5 h-3.5" /> Upravit
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                {activeEditors(viewingFamilyEvent).length > 0
+                  ? `Upravit ji může: ${[
+                      ...(viewingFamilyEvent.participants?.includes(viewingFamilyEvent.userId) ? [viewingFamilyEvent.userId] : []),
+                      ...activeEditors(viewingFamilyEvent).filter(u => u !== viewingFamilyEvent.userId)
+                    ].map(memberName).join(', ')}.`
+                  : viewingFamilyEvent.participants?.includes(currentUser?.uid || '')
+                    ? `Zatím ji může upravit jen ${viewingFamilyEvent.familyOwnerName}.`
+                    : 'Událost jiného člena rodiny – upravit ji může jen on.'}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -3346,7 +3434,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                 >
-                  {CATEGORIES.map(cat => (
+                  {CATEGORIES.filter(cat => !editingEvent?.sharedSource || (cat.key !== 'tutoring' && cat.key !== 'unavailable')).map(cat => (
                     <option key={cat.key} value={cat.key}>{cat.label}</option>
                   ))}
                 </select>
@@ -3991,7 +4079,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
               )}
 
               {/* Úprava termínu opakované akce: „O prázdninách nikdy“ pro celou sérii */}
-              {category !== 'tutoring' && editingEvent?.recurringSeriesId && (
+              {category !== 'tutoring' && editingEvent?.recurringSeriesId && !editingEvent.sharedSource && (
                 <label className="flex items-start gap-2 p-3 bg-amber-50/60 border border-amber-200 rounded-2xl cursor-pointer">
                   <input
                     type="checkbox"

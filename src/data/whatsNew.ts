@@ -28,6 +28,15 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-28-predani-akce',
+    date: '2026-12-28',
+    items: [
+      "Když tě někdo označí u akce, po potvrzení okna s upozorněním ji můžeš sám upravit nebo zrušit – klikni na ni v kalendáři. Platí to pro nově založené akce.",
+      "Když založíš akci jen pro ostatní, upravuješ ji ty, dokud ji někdo z nich nepotvrdí. Akci, která se týká i tebe, můžeš měnit pořád.",
+      "Okno s upozorněním na akci se po jejím skončení už neukáže.",
+    ],
+  },
+  {
     id: '2026-12-20-souhrn-tv-chemie',
     date: '2026-12-20',
     audience: 'afternoonSchool',

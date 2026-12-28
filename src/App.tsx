@@ -173,7 +173,8 @@ export const App: React.FC = () => {
   // Zrcadlení vlastních událostí do rodiny (s malým zpožděním, ať se nezapisuje při každém kliknutí)
   const familySyncRunning = useRef(false);
   useEffect(() => {
-    if (!userProfile?.familyId || !familyCalendar) return;
+    // Až po načtení ze serveru: stará data z paměti zařízení by přepsala změny od označených členů
+    if (!userProfile?.familyId || !familyCalendar || !eventsSynced) return;
     const t = setTimeout(() => {
       if (familySyncRunning.current) return;
       familySyncRunning.current = true;
@@ -182,7 +183,7 @@ export const App: React.FC = () => {
         .finally(() => { familySyncRunning.current = false; });
     }, 3000);
     return () => clearTimeout(t);
-  }, [calendarEvents, familyCalendar, userProfile]);
+  }, [calendarEvents, familyCalendar, userProfile, eventsSynced]);
 
   // Collect tasks from all projects to display deadlines in the calendar
   useEffect(() => {
@@ -495,6 +496,7 @@ export const App: React.FC = () => {
         setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_TUTORING_CANCEL_EVENT, { detail: id })), 150);
       }} />}
       <FamilyNotices
+        familyCalendar={familyCalendar}
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}
       />

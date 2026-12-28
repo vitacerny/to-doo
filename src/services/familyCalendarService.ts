@@ -49,6 +49,8 @@ export function toFamilyEntry(ev: CalendarEvent, profile: UserProfile): FamilyCa
     ...base,
     kind: 'event',
     ...(ev.participants?.length ? { participants: ev.participants } : {}),
+    ...(ev.editors?.length ? { editors: ev.editors } : {}),
+    ...(others.length && ev.recurringSeriesId ? { recurringSeriesId: ev.recurringSeriesId } : {}),
     ...(ev.visibility === 'private' ? { visibility: 'private' as const } : {}),
     title: ev.title,
     ...(ev.description ? { description: ev.description } : {}),
@@ -107,7 +109,7 @@ export async function syncFamilyCalendar(
 
 const PLACE_LABEL: Record<string, string> = { library: 'Knihovna', office: 'Kancl' };
 
-/** Sdílená kopie jiného člena -> událost do kalendáře (jen ke čtení) */
+/** Sdílená kopie jiného člena -> událost do kalendáře (upravovat ji smí jen označený, který ji potvrdil) */
 export function familyDocToEvent(d: FamilyCalendarDoc): CalendarEvent {
   const busy = d.kind === 'busy';
   return {
@@ -125,6 +127,10 @@ export function familyDocToEvent(d: FamilyCalendarDoc): CalendarEvent {
     isDone: busy ? false : d.isDone,
     createdAt: '',
     ...(d.participants ? { participants: d.participants } : {}),
+    ...(d.editors ? { editors: d.editors } : {}),
+    ...(d.recurringSeriesId ? { recurringSeriesId: d.recurringSeriesId } : {}),
+    ...(d.visibility ? { visibility: d.visibility } : {}),
+    ...(busy ? {} : { sharedSource: { docId: d.id, eventId: d.eventId, title: d.title || '' } }),
     familyOwnerName: d.ownerName
   };
 }

@@ -276,8 +276,11 @@ export interface CalendarEvent {
   visibility?: EventVisibility;
   // Koho z rodiny se akce týká (uid). Chybí = jen autora (starší události, doučování, „Nemůžu“).
   participants?: string[];
-  // jen lokálně: událost jiného člena rodiny (jen ke čtení)
+  // Označení, kteří akci potvrdili v okně upozornění – smí ji upravovat (viz services/eventAccess.ts).
+  editors?: string[];
+  // jen lokálně: událost jiného člena rodiny (měnit ji smí jen ten, kdo ji potvrdil)
   familyOwnerName?: string;
+  sharedSource?: { docId: string; eventId: string; title: string }; // jen lokálně: odkud událost pochází
 }
 
 // Upozornění pro člena rodiny, kterého někdo označil u akce (kolekce family_notices).
@@ -298,6 +301,9 @@ export interface FamilyNotice {
   feedbackId?: string;
   title: string;
   date?: string; // u akce
+  lastDate?: string; // u opakované akce poslední termín
+  eventId?: string; // u jednorázové akce: id v calendar_events
+  seriesId?: string; // u opakované akce: id série
   projectId?: string; // u úkolu
   projectName?: string;
   taskAction?: TaskNoticeAction;
@@ -330,6 +336,8 @@ export interface FamilyCalendarEntry {
   isDone?: boolean;
   place?: TutoringPlace; // jen u 'busy' (doučování)
   participants?: string[]; // koho se akce týká
+  editors?: string[]; // kdo z označených akci potvrdil a smí ji upravovat
+  recurringSeriesId?: string; // jen u akcí s označenými členy
   visibility?: EventVisibility; // 'private' = uvidí jen označení
 }
 

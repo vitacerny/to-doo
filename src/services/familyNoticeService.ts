@@ -15,6 +15,9 @@ export interface NoticeEvent {
   endTime?: string;
   recurring?: boolean;
   changed?: boolean;
+  lastDate?: string; // u opakované akce poslední termín
+  eventId?: string;
+  seriesId?: string;
 }
 
 /** Pošle upozornění označeným členům (autor sám sobě nic neposílá) */
@@ -36,6 +39,9 @@ export async function sendEventNotices(from: UserProfile, toUids: string[], ev: 
       ...(ev.endTime ? { endTime: ev.endTime } : {}),
       ...(ev.recurring ? { recurring: true } : {}),
       ...(ev.changed ? { changed: true } : {}),
+      ...(ev.lastDate ? { lastDate: ev.lastDate } : {}),
+      ...(ev.eventId ? { eventId: ev.eventId } : {}),
+      ...(ev.seriesId ? { seriesId: ev.seriesId } : {}),
       createdAt: now,
       seen: false,
       pushed: false

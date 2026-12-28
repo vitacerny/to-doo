@@ -137,7 +137,8 @@ service cloud.firestore {
     }
 
     // ---------- Rodinný kalendář (sdílené kopie událostí, id = ownerUid_eventId) ----------
-    // Čte celá rodina; zapisuje jen vlastník, a to jen do své rodiny.
+    // Čte celá rodina; zapisuje vlastník, a to jen do své rodiny. Označený člen, který akci potvrdil
+    // (editors v calendar_events), mění kopii spolu s originálem.
     // U doučování obsahuje kopie jen čas a místo – podrobnosti zůstávají v calendar_events.
     match /family_calendar/{id} {
       allow read: if signedIn() && resource.data.familyId == myFamilyId();
@@ -145,7 +146,14 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.familyId == myFamilyId()
         && id.matches(request.auth.uid + '_.*');
-      allow delete: if signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid);
+      allow update: if signedIn()
+        && resource.data.familyId == myFamilyId()
+        && request.auth.uid in resource.data.get('participants', [])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editors', 'title', 'description', 'date',
+             'startTime', 'endTime', 'color', 'category', 'visibility', 'participants', 'isDone'])
+        && request.auth.uid in getAfter(/databases/$(database)/documents/calendar_events/$(resource.data.eventId)).data.get('editors', []);
+      allow delete: if signedIn() && (resource == null || resource.data.ownerUid == request.auth.uid
+        || isEventEditor(get(/databases/$(database)/documents/calendar_events/$(resource.data.eventId)).data));
     }
 
     // ---------- Upozornění na akce, u kterých někdo člena označil ----------
@@ -222,11 +230,37 @@ service cloud.firestore {
     }
 
     // ---------- Osobní data ----------
+    // Označený člen (participants), který akci potvrdil (editors), ji smí měnit a mazat
+    function isEventEditor(d) {
+      return request.auth.uid in d.get('editors', []) && request.auth.uid in d.get('participants', []);
+    }
+    // Autor smí akci měnit, když se ho týká, nebo dokud ji nikdo z označených nepotvrdil
+    function ownerMayEdit(d) {
+      return d.get('participants', []).size() == 0
+        || d.userId in d.participants
+        || !d.get('editors', []).hasAny(d.participants);
+    }
+
     match /calendar_events/{id} {
-      allow read: if personalRead();
+      allow read: if personalRead()
+        || (signedIn() && request.auth.uid in resource.data.participants);
       allow create: if personalCreate();
-      allow update: if personalUpdate();
-      allow delete: if personalDelete();
+      allow update: if personalUpdate() && ownerMayEdit(resource.data);
+      // Potvrzení v okně upozornění: označený přidá do editors jen sám sebe
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.get('participants', [])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editors'])
+        && request.resource.data.editors.toSet() == resource.data.get('editors', []).toSet().union([request.auth.uid].toSet());
+      // Úprava akce označeným, který ji potvrdil (vlastníka ani seznam editors nezmění)
+      allow update: if signedIn()
+        && isEventEditor(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'date', 'startTime',
+             'endTime', 'color', 'category', 'visibility', 'participants', 'isDone', 'updatedAt'])
+        && !(request.resource.data.category in ['tutoring', 'unavailable'])
+        && request.resource.data.participants.size() > 0;
+      allow delete: if signedIn() && (resource == null
+        || (ownsExisting() && ownerMayEdit(resource.data))
+        || isEventEditor(resource.data));
     }
 
     match /school_events/{id} {

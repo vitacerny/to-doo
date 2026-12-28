@@ -4,6 +4,9 @@ import { cs } from 'date-fns/locale';
 import { CalendarPlus, Hand } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { FamilyNotice } from '../types';
+import { FamilyCalendarDoc } from '../services/familyCalendarService';
+import { noticeExpired, withCurrentEvent } from '../services/eventAccess';
+import { confirmNoticeEvents } from '../services/sharedEventService';
 import { markNoticesSeen, subscribeMyNotices } from '../services/familyNoticeService';
 
 const whenText = (n: FamilyNotice) => {
@@ -23,9 +26,23 @@ const taskActionText = (n: FamilyNotice) =>
  * Upozornění při nejbližším otevření appky: akce, ke kterým tě někdo z rodiny označil,
  * a úkoly v projektech (někdo si vzal / vrátil úkol tvého projektu, nebo ti úkol přidělil).
  */
-export const FamilyNotices: React.FC<{ onOpenPlanner: () => void; onOpenProject: (projectId: string) => void }> = ({ onOpenPlanner, onOpenProject }) => {
+export const FamilyNotices: React.FC<{ familyCalendar: FamilyCalendarDoc[] | null; onOpenPlanner: () => void; onOpenProject: (projectId: string) => void }> = ({ familyCalendar, onOpenPlanner, onOpenProject }) => {
   const { userProfile } = useAuth();
-  const [notices, setNotices] = useState<FamilyNotice[]>([]);
+  const [all, setNotices] = useState<FamilyNotice[]>([]);
+  // Po skončení akce se okno už neukazuje (kontroluje se i v otevřené appce)
+  const [now, setNow] = useState(() => new Date());
+  const waiting = all.length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const [handled, setHandled] = useState<Set<string>>(new Set()); // odkliknuté, než se to zapíše do databáze
+  const notices = all
+    .filter(n => !handled.has(n.id))
+    .map(n => withCurrentEvent(n, familyCalendar || []))
+    .filter(n => !noticeExpired(n, now));
   const uid = userProfile?.familyId ? userProfile.uid : null;
 
   useEffect(() => {
@@ -39,9 +56,17 @@ export const FamilyNotices: React.FC<{ onOpenPlanner: () => void; onOpenProject:
   const hasEvents = notices.some(n => !isTask(n));
   const firstTask = notices.find(isTask);
   const close = (open: boolean) => {
-    const ids = notices.map(n => n.id);
-    setNotices([]);
-    markNoticesSeen(ids).catch(err => console.warn('Označení upozornění selhalo:', err));
+    const list = notices;
+    setHandled(prev => new Set([...prev, ...list.map(n => n.id)]));
+    // Akci člen potvrzením získá k úpravám; když se to nepovede (offline), okno se příště ukáže znovu
+    list.forEach(async n => {
+      try {
+        if (uid && !isTask(n)) await confirmNoticeEvents(uid, n, format(new Date(), 'yyyy-MM-dd'));
+        await markNoticesSeen([n.id]);
+      } catch (err) {
+        console.warn('Potvrzení upozornění selhalo:', err);
+      }
+    });
     if (!open) return;
     if (hasEvents) onOpenPlanner();
     else if (firstTask?.projectId) onOpenProject(firstTask.projectId);
@@ -76,6 +101,9 @@ export const FamilyNotices: React.FC<{ onOpenPlanner: () => void; onOpenProject:
             </li>
           ))}
         </ul>
+        {notices.some(n => n.eventId || n.seriesId) && (
+          <p className="text-xs text-slate-500">Po potvrzení můžeš akci v kalendáři i upravit nebo zrušit.</p>
+        )}
         <div className="flex gap-2">
           <button type="button" onClick={() => close(false)} className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 cursor-pointer">
             Rozumím

@@ -14,6 +14,7 @@ import {
   deleteField
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { canEditEvent } from './eventAccess';
 import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent, DailySummary } from '../types';
 
 // Chyby synchronizace s databází – kromě konzole je ukáže i lišta v aplikaci (App.tsx),
@@ -606,7 +607,8 @@ const retryDelete = (userId: string, id: string) => {
 const uploadEventToFirestore = (ev: CalendarEvent) => {
   const payload: Record<string, any> = {};
   for (const [k, v] of Object.entries(ev)) {
-    if (v !== undefined && k !== 'id' && k !== 'pendingUpload') payload[k] = v;
+    // editors zapisují jen označení členové při potvrzení – zastaralá místní kopie je nesmí přepsat
+    if (v !== undefined && k !== 'id' && k !== 'pendingUpload' && k !== 'editors') payload[k] = v;
   }
   setDoc(doc(db, 'calendar_events', ev.id), payload, { merge: true })
     .then(() => {
@@ -649,11 +651,17 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
       const remoteEvents: CalendarEvent[] = [];
       snapshot.forEach((d) => {
         // Smazáno na tomto zařízení, ale mazání v databázi zatím neprošlo -> nezobrazovat a zkusit znovu
+        const remote = { id: d.id, ...d.data() } as CalendarEvent;
         if (pendingDeletes.has(d.id)) {
-          retryDelete(userId, d.id);
-          return;
+          if (canEditEvent(remote, userId)) {
+            retryDelete(userId, d.id);
+            return;
+          }
+          // Akci mezitím převzal označený člen – autor ji už smazat nemůže, vrátí se do kalendáře
+          removePendingDelete(userId, d.id);
+          pendingDeletes.delete(d.id);
         }
-        remoteEvents.push({ id: d.id, ...d.data() } as CalendarEvent);
+        remoteEvents.push(remote);
       });
       // Mazání, která už v databázi nejsou, můžeme zapomenout
       for (const id of pendingDeletes) {
@@ -677,10 +685,10 @@ export const subscribeCalendarEvents = (userId: string, callback: (events: Calen
           const loc = localMap.get(rem.id);
           let finalEv: CalendarEvent = rem;
           if (loc) {
-            if (stamp(rem) > stamp(loc)) {
+            if (stamp(rem) > stamp(loc) || !canEditEvent(rem, userId)) {
               finalEv = rem;
             } else {
-              finalEv = { ...rem, ...loc };
+              finalEv = { ...rem, ...loc, editors: rem.editors };
               // Lokální verze je novější -> zápis do Firestore se zřejmě nepovedl (offline), zkusíme ho znovu
               if (stamp(loc) > stamp(rem)) {
                 uploadEventToFirestore(loc);
@@ -772,7 +780,20 @@ export const createCalendarEvent = async (event: Omit<CalendarEvent, 'id' | 'cre
   return eventId;
 };
 
+/** Vlastní akce, kterou převzal označený člen (autora se netýká) – autor ji už nemění ani nemaže */
+const isHandedOver = (eventId: string): boolean => {
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith('calendar_events_')) continue;
+    const userId = key.replace('calendar_events_', '');
+    const ev = getLocalCalendarEvents(userId).find(e => e.id === eventId);
+    if (ev) return !canEditEvent(ev, userId);
+  }
+  return false;
+};
+
 export const updateCalendarEvent = async (eventId: string, incoming: Partial<CalendarEvent>) => {
+  if (isHandedOver(eventId)) return;
   // Časová značka změny – podle ní se při synchronizaci mezi zařízeními pozná novější verze
   const data: Partial<CalendarEvent> = { ...incoming, updatedAt: new Date().toISOString() };
 
@@ -810,6 +831,7 @@ export const updateCalendarEvent = async (eventId: string, incoming: Partial<Cal
 };
 
 export const deleteCalendarEvent = async (eventId: string) => {
+  if (isHandedOver(eventId)) return;
   // 1. Delete locally
   let ownerId: string | null = null;
   for (let i = 0; i < localStorage.length; i++) {

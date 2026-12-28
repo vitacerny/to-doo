@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, Send, Check, AlertCircle, Key, Loader2, AlertTriangle } from 'lucide-react';
 import { getGeminiApiKey, setGeminiApiKey, parseEventWithGemini, ParsedEventResult } from '../services/aiPlannerService';
+import { canEditEvent } from '../services/eventAccess';
 import { createCalendarEvent, deleteCalendarEvent, rebalanceTutoringSeries } from '../services/firestoreService';
 import { CalendarEvent } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -98,6 +99,9 @@ export const AiAssistantBar: React.FC<AiAssistantBarProps> = ({ events, onEventC
             ev.description?.toLowerCase().includes(kw)
           );
         }
+
+        // Akce, které převzal označený člen, už autor mazat nemůže
+        eventsToDelete = eventsToDelete.filter(ev => canEditEvent(ev, currentUser.uid));
 
         if (eventsToDelete.length === 0) {
           setSuccessMessage('Nebyly nalezeny žádné odpovídající události k odstranění.');
