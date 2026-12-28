@@ -27,7 +27,7 @@ import {
   deleteField
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Family, FamilyFeedback, FamilyMemberSecret, FeedbackKind, FeedbackPriority, SummaryRequest, UserProfile } from '../types';
+import { Family, FamilyFeedback, FamilyNotice, FamilyMemberSecret, FeedbackKind, FeedbackPriority, SummaryRequest, UserProfile } from '../types';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // bez 0/O, 1/I
 const MEMBER_EMAIL_DOMAIN = 'rodina.to-doo.app';
@@ -247,8 +247,27 @@ export async function createFamilyMember(
 // ---------- Zpětná vazba od členů (kolekce family_feedback) ----------
 // Člen pošle nápad nebo chybu svému adminovi; admin ji vidí dole v záložce Rodina.
 
-export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKind, text: string, priority: FeedbackPriority, relatedTo?: string): Promise<unknown> {
-  if (!p.familyId) return Promise.resolve();
+/** Upozornění adminovi: nová zpětná vazba, odpověď na otázku nebo „Nic se nezměnilo“ (vlastní poznámky admina nic neposílají) */
+export async function notifyFeedbackAdmin(fb: FamilyFeedback, feedbackType: 'new' | 'answer' | 'unchanged', text: string): Promise<void> {
+  if (fb.fromUid === fb.adminUid) return;
+  const notice: Omit<FamilyNotice, 'id'> = {
+    familyId: fb.familyId,
+    toUid: fb.adminUid,
+    fromUid: fb.fromUid,
+    fromName: fb.fromName,
+    kind: 'feedback',
+    feedbackType,
+    feedbackId: fb.id,
+    title: text.trim().slice(0, 300),
+    createdAt: new Date().toISOString(),
+    seen: false,
+    pushed: false
+  };
+  await addDoc(collection(db, 'family_notices'), notice).catch(err => console.warn('Upozornění adminovi se nepodařilo:', err));
+}
+
+export async function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKind, text: string, priority: FeedbackPriority, relatedTo?: string): Promise<void> {
+  if (!p.familyId) return;
   const fb: Omit<FamilyFeedback, 'id'> = {
     familyId: p.familyId,
     adminUid,
@@ -261,7 +280,8 @@ export function sendFeedback(p: UserProfile, adminUid: string, kind: FeedbackKin
     done: false,
     ...(relatedTo ? { relatedTo } : {})
   };
-  return addDoc(collection(db, 'family_feedback'), fb);
+  const ref = await addDoc(collection(db, 'family_feedback'), fb);
+  await notifyFeedbackAdmin({ id: ref.id, ...fb }, 'new', `${kind === 'bug' ? 'Chyba' : 'Nápad'}: ${fb.text}`);
 }
 
 export function subscribeFeedbackForAdmin(adminUid: string, cb: (list: FamilyFeedback[]) => void) {

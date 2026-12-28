@@ -419,6 +419,26 @@ export const FeedbackInbox: React.FC<{ family: Family | null }> = ({ family }) =
     return subscribeFeedbackForAdmin(userProfile.uid, setItems);
   }, [userProfile]);
 
+  // Admin seznam právě vidí – push k tomu už není potřeba. Karta na pozadí se nepočítá,
+  // jinak by záložka zapomenutá na počítači umlčela oznámení na telefonu.
+  const adminUid = userProfile?.uid;
+  useEffect(() => {
+    if (!adminUid) return;
+    let ids: string[] = [];
+    const mark = () => {
+      if (!ids.length || document.visibilityState !== 'visible') return;
+      const seen = ids;
+      ids = [];
+      markNoticesSeen(seen).catch(() => {});
+    };
+    const unsub = subscribeMyNotices(adminUid, list => {
+      ids = list.filter(n => n.kind === 'feedback').map(n => n.id);
+      mark();
+    });
+    document.addEventListener('visibilitychange', mark);
+    return () => { unsub(); document.removeEventListener('visibilitychange', mark); };
+  }, [adminUid]);
+
   // Starším vyřešeným chybí datum vyřešení – doplní se jednou jako „teď“
   const backfilled = useRef(new Set<string>());
   useEffect(() => {

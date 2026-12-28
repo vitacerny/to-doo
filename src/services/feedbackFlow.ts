@@ -1,11 +1,11 @@
 // Odpovědi admina na zpětnou vazbu člena (otázka / vysvětlení), vyřešení s poznámkou
 // a reakce člena (už v pořádku / nic se nezměnilo / jiný problém).
-// Člen dostane push přes family_notices (kind 'feedback', posílá scripts/family-notices.mjs).
+// Člen i admin dostanou push přes family_notices (kind 'feedback', posílá scripts/family-notices.mjs).
 
 import { addDoc, collection, deleteField, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { FamilyFeedback, FamilyNotice, FeedbackMemberNotice, FeedbackMessage, UserProfile } from '../types';
-import { familyNameOf } from './familyService';
+import { familyNameOf, notifyFeedbackAdmin } from './familyService';
 
 const FB = 'family_feedback';
 const DAY = 24 * 3600 * 1000;
@@ -101,8 +101,9 @@ export function subscribeMyFeedback(uid: string, cb: (list: FamilyFeedback[]) =>
   );
 }
 
-export function answerQuestion(fb: FamilyFeedback, text: string) {
-  return updateDoc(doc(db, FB, fb.id), { thread: append(fb, { by: 'member', type: 'answer', text: text.trim() }), awaitingAnswer: false });
+export async function answerQuestion(fb: FamilyFeedback, text: string) {
+  await updateDoc(doc(db, FB, fb.id), { thread: append(fb, { by: 'member', type: 'answer', text: text.trim() }), awaitingAnswer: false });
+  await notifyFeedbackAdmin(fb, 'answer', text);
 }
 
 /** První zobrazení v appce (od něj se počítá 24 h, když člen appku týden neotevřel) */
@@ -114,9 +115,13 @@ export function markPopupShown(fb: FamilyFeedback) {
   return updateDoc(doc(db, FB, fb.id), { 'memberNotice.popupShown': true });
 }
 
-export function reactToResolution(fb: FamilyFeedback, reaction: 'fixed' | 'unchanged' | 'other') {
+export async function reactToResolution(fb: FamilyFeedback, reaction: 'fixed' | 'unchanged' | 'other') {
   const base = { memberReaction: reaction, reactionAt: nowIso(), memberNotice: deleteField() };
-  if (reaction !== 'unchanged') return updateDoc(doc(db, FB, fb.id), base);
+  if (reaction !== 'unchanged') {
+    await updateDoc(doc(db, FB, fb.id), base);
+    return;
+  }
   // Nic se nezměnilo: zpátky mezi nevyřešené s nejvyšší prioritou
-  return updateDoc(doc(db, FB, fb.id), { ...base, done: false, doneAt: deleteField(), priority: 1, reopenedByMember: true });
+  await updateDoc(doc(db, FB, fb.id), { ...base, done: false, doneAt: deleteField(), priority: 1, reopenedByMember: true });
+  await notifyFeedbackAdmin(fb, 'unchanged', fb.text);
 }

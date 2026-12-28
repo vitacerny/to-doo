@@ -1,5 +1,6 @@
 // Push oznámení členům rodiny (kolekce family_notices): někdo je označil u akce v kalendáři,
 // nebo se něco stalo s úkolem v projektu (vzal si ho / vrátil ho / přidělil jim ho).
+// Taky zpětná vazba: členovi odpovědi admina, adminovi nová zpětná vazba, odpověď člena a „Nic se nezměnilo“.
 // Spouští se každých 15 minut spolu se souhrny členů (.github/workflows/member-summaries.yml).
 // Kdo už upozornění viděl v appce (seen), push nedostane. Push služba ho podrží až 12 hodin,
 // než se zařízení připojí; upozornění starší než den se už neposílají.
@@ -25,7 +26,8 @@ for (const docSnap of snap.docs) {
     continue;
   }
   const isTask = n.kind === 'task';
-  const fbTitle = { question: `${n.fromName} se ptá k tvé zpětné vazbě`, explanation: `${n.fromName} odpověděl(a) na tvou zpětnou vazbu`, resolved: 'Vyřešeno! Zkus to prosím' };
+  const fbTitle = { question: `${n.fromName} se ptá k tvé zpětné vazbě`, explanation: `${n.fromName} odpověděl(a) na tvou zpětnou vazbu`, resolved: 'Vyřešeno! Zkus to prosím',
+    new: `${n.fromName} posílá zpětnou vazbu`, answer: `${n.fromName} odpověděl(a) na tvou otázku`, unchanged: `${n.fromName}: po vyřešení se nic nezměnilo` };
   const devices = await sendToUser(n.toUid, n.kind === 'feedback' ? {
     title: fbTitle[n.feedbackType] || 'Novinka u tvé zpětné vazby',
     body: n.title,

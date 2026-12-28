@@ -293,7 +293,8 @@ export interface FamilyNotice {
   fromName: string;
   // 'event' (výchozí) = označení u akce v kalendáři, 'task' = úkol v projektu
   kind?: 'event' | 'task' | 'feedback';
-  feedbackType?: 'question' | 'explanation' | 'resolved'; // u zpětné vazby
+  // u zpětné vazby: členovi od admina (question / explanation / resolved), adminovi od člena (new / answer / unchanged)
+  feedbackType?: 'question' | 'explanation' | 'resolved' | 'new' | 'answer' | 'unchanged';
   feedbackId?: string;
   title: string;
   date?: string; // u akce
