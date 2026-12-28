@@ -28,6 +28,13 @@ export interface NewsContext {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-28-mazani-ukolu',
+    date: '2026-12-28',
+    items: [
+      "Projekt nebo úkol teď může smazat jen ten, kdo ho založil. Upravovat úkoly můžou dál všichni z projektu. Starší úkoly maže ten, kdo založil projekt.",
+    ],
+  },
+  {
     id: '2026-12-28-predani-akce',
     date: '2026-12-28',
     items: [

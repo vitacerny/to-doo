@@ -13,7 +13,7 @@ import {
   arrayRemove,
   deleteField
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { canEditEvent } from './eventAccess';
 import { Project, Section, Task, ChristmasGift, CalendarEvent, PendingCompensation, SchoolLessonEvent, DailySummary } from '../types';
 
@@ -131,6 +131,7 @@ export const createTask = async (task: Omit<Task, 'id' | 'createdAt' | 'updatedA
   const now = new Date().toISOString();
   return await addDoc(collection(db, 'tasks'), {
     ...task,
+    ...(auth.currentUser ? { createdBy: auth.currentUser.uid } : {}),
     createdAt: now,
     updatedAt: now
   });

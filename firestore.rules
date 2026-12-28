@@ -112,10 +112,16 @@ service cloud.firestore {
     }
 
     match /tasks/{id} {
-      allow read, delete: if canAccessProject(projectData(resource.data.projectId));
-      allow create: if canAccessProject(projectData(request.resource.data.projectId));
+      allow read: if canAccessProject(projectData(resource.data.projectId));
+      // createdBy = kdo úkol založil; nejde zapsat za někoho jiného ani později změnit
+      allow create: if canAccessProject(projectData(request.resource.data.projectId))
+        && request.resource.data.get('createdBy', request.auth.uid) == request.auth.uid;
       allow update: if canAccessProject(projectData(resource.data.projectId))
-        && request.resource.data.projectId == resource.data.projectId;
+        && request.resource.data.projectId == resource.data.projectId
+        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+      // Smazat smí jen ten, kdo úkol založil (starší úkoly bez createdBy zakladatel projektu)
+      allow delete: if canAccessProject(projectData(resource.data.projectId))
+        && request.auth.uid == resource.data.get('createdBy', projectData(resource.data.projectId).ownerId);
     }
 
     // Rodina přihlášeného (z jeho profilu)

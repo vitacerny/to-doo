@@ -171,6 +171,7 @@ export interface Task {
   deadline?: string; // YYYY-MM-DD
   assigneeId?: string; // první řešitel (starší úkoly mají jen tohle pole)
   assigneeIds?: string[]; // kdo úkol dělá (vzal si ho sám, nebo mu ho někdo přidělil)
+  createdBy?: string; // kdo úkol založil – jen ten ho smí smazat (starší úkoly bez záznamu maže zakladatel projektu)
   multiAssign?: boolean; // úkol si může vzít víc lidí (jinak jen jeden)
   order: number;
   subtasks: Subtask[];

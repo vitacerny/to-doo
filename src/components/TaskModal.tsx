@@ -93,7 +93,11 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     }
   };
 
+  // Smazat úkol smí jen ten, kdo ho založil (u starších úkolů bez záznamu zakladatel projektu)
+  const canDelete = !!userProfile && (task.createdBy ?? project.ownerId) === userProfile.uid;
+
   const handleDelete = async () => {
+    if (!canDelete) return;
     if (!window.confirm('Opravdu si přejete smazat tento úkol?')) return;
     try {
       await deleteTask(task.id);
@@ -134,13 +138,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             <span>Detail úkolu</span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleDelete}
-              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-              title="Smazat úkol"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {canDelete && (
+              <button
+                onClick={handleDelete}
+                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                title="Smazat úkol"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition cursor-pointer"

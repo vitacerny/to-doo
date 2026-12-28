@@ -125,13 +125,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ projects, onSelectProject 
                   <div className="p-3 bg-blue-50 text-blue-600 rounded-xl group-hover:bg-blue-600 group-hover:text-white transition-colors">
                     <FolderKanban className="w-6 h-6" />
                   </div>
-                  <button
-                    onClick={(e) => handleDelete(e, proj.id)}
-                    className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                    title="Smazat projekt"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {proj.ownerId === currentUser?.uid && (
+                    <button
+                      onClick={(e) => handleDelete(e, proj.id)}
+                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                      title="Smazat projekt"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
                 <h3 className="font-bold text-slate-800 text-lg group-hover:text-blue-600 transition">

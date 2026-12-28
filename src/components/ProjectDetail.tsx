@@ -15,6 +15,7 @@ import {
   Users
 } from 'lucide-react';
 import { createTask } from '../services/firestoreService';
+import { auth } from '../firebase';
 
 interface ProjectDetailProps {
   project: Project;
@@ -63,6 +64,7 @@ export const ProjectDetail: React.FC<ProjectDetailProps> = ({
       priority: 'medium',
       order: tasks.length,
       subtasks: [],
+      createdBy: auth.currentUser?.uid,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     });
