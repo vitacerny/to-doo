@@ -8,7 +8,7 @@ import { FamilyTimetable } from '../types';
 import { fetchClassTimetable, getCachedRaw, hasRotation } from '../services/classTimetableService';
 
 /** Co o členovi víme pro výběr novinek (např. jestli má v rozvrhu střídané hodiny T1/T2/T3) */
-type LoadedNewsContext = Omit<NewsContext, 'cookies' | 'afternoonSchool'> & { timetable: boolean };
+type LoadedNewsContext = Omit<NewsContext, 'cookies' | 'gifts' | 'afternoonSchool'> & { timetable: boolean };
 async function loadNewsContext(uid: string): Promise<LoadedNewsContext> {
   const ctx: LoadedNewsContext = { rotation: false, tutoring: false, timetable: false };
   try {
@@ -139,6 +139,8 @@ interface Step {
  *  - později okno „Teď umíme i tohle!“ s novinkami, které ještě neviděli.
  */
 export const MemberIntro: React.FC<{
+  /** Bez načtené rodiny se neví, které záložky člen má – novinky počkají */
+  familyLoaded: boolean;
   hasGifts: boolean;
   hasCookies: boolean;
   hasSummaries: boolean;
@@ -146,7 +148,7 @@ export const MemberIntro: React.FC<{
   onGoTo: (m: AppModule) => void;
   /** Ukazuje (nebo ještě načítá) průvodce / novinky – další okna (např. „Vyřešeno“) mají počkat */
   onBusyChange?: (busy: boolean) => void;
-}> = ({ hasGifts, hasCookies, hasSummaries, familyName, onGoTo, onBusyChange }) => {
+}> = ({ familyLoaded, hasGifts, hasCookies, hasSummaries, familyName, onGoTo, onBusyChange }) => {
   const { userProfile, updateMyProfile } = useAuth();
   const [step, setStep] = useState(0);
   const [closed, setClosed] = useState(false);
@@ -163,9 +165,10 @@ export const MemberIntro: React.FC<{
     loadNewsContext(userProfile.uid).then(c => { if (!cancelled) setNewsCtx(c); });
     return () => { cancelled = true; };
   }, [wantsNews, userProfile?.uid, newsCtx]);
-  const news = wantsNews && newsCtx && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, {
+  const news = wantsNews && newsCtx && familyLoaded && !closed ? unseenWhatsNew(userProfile?.whatsNewSeen, {
     ...newsCtx,
     cookies: hasCookies,
+    gifts: hasGifts,
     // odpolední souhrn opravdu chodí: souhrny schválené adminem a odpolední zapnutý s časem
     afternoonSchool: newsCtx.timetable && hasSummaries && !!userProfile?.summarySettings?.afternoon?.enabled
       && /^\d{1,2}:\d{2}$/.test(userProfile?.summarySettings?.afternoon?.time || ''),
@@ -204,7 +207,7 @@ export const MemberIntro: React.FC<{
     ...(hasGifts ? [{
       icon: <Gift className="w-6 h-6 text-rose-500" />,
       title: 'Dárky',
-      text: 'Tvůj soukromý seznam dárků. Nikdo jiný ho nevidí – ani admin.',
+      text: 'Tvůj soukromý seznam dárků k narozeninám, svátkům, Vánocům i jiným příležitostem. Nikdo jiný ho nevidí – ani admin.',
       module: 'christmas' as AppModule,
     }] : []),
     ...(hasCookies ? [{
@@ -270,7 +273,7 @@ export const MemberIntro: React.FC<{
   };
 
   const busy = !userProfile || askInstall || showTour || showGiftsIntro || showCookiesIntro
-    || (wantsNews && !closed && (!newsCtx || news.length > 0));
+    || (wantsNews && !closed && (!newsCtx || !familyLoaded || news.length > 0));
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
   const closeNews = () => {
@@ -385,7 +388,7 @@ export const MemberIntro: React.FC<{
             <h3 className="text-base font-extrabold text-slate-900">Máš novou záložku Dárky</h3>
           </div>
           <p className="text-sm text-slate-600">
-            Tvůj soukromý seznam dárků – komu co dáš, za kolik a jestli je to zatím nápad, nebo už koupené a zabalené. Nikdo jiný ho nevidí, ani admin.
+            Tvůj soukromý seznam dárků k narozeninám, svátkům, Vánocům i jiným příležitostem – komu co dáš, za kolik a jestli je to zatím nápad, nebo už koupené a zabalené. Nikdo jiný ho nevidí, ani admin.
           </p>
           <div className="flex gap-2">
             <button onClick={() => closeGiftsIntro(false)} className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-600 text-sm font-bold hover:bg-slate-50 cursor-pointer">

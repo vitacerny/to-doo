@@ -13,20 +13,33 @@ export interface WhatsNewEntry {
 // Komu se novinka ukáže:
 //   'rotation' = členům, jejichž rozvrh má hodiny střídané po týdnech (T1/T2/T3)
 //   'cookies'  = členům, kterým admin zapnul záložku Cukroví
+//   'gifts'    = členům, kterým admin zapnul záložku Dárky
 //   'tutoring' = členům, kteří mají v plánovači doučování
 //   'afternoonSchool' = členům, kterým opravdu chodí odpolední souhrn (schválené souhrny + zapnutý odpolední)
 //                       a mají rozvrh v záložce Škola
-export type NewsAudience = 'rotation' | 'cookies' | 'tutoring' | 'afternoonSchool';
+export type NewsAudience = 'rotation' | 'cookies' | 'gifts' | 'tutoring' | 'afternoonSchool';
 
 /** Co o členovi víme pro výběr novinek */
 export interface NewsContext {
   rotation: boolean;
   cookies: boolean;
+  gifts: boolean;
   tutoring: boolean;
   afternoonSchool: boolean;
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    id: '2026-12-28-darky-prilezitosti',
+    date: '2026-12-28',
+    audience: 'gifts',
+    items: [
+      "Dárky už nejsou jen na Vánoce: přidáš si narozeniny, svátek nebo cokoli jiného, klidně i bez dárku, a den oslavy doplníš později. Narozeniny a svátky se opakují každý rok a vidíš je i ve svém kalendáři.",
+      "Nápady bez termínu si zapíšeš zvlášť a použiješ je, až se budou hodit.",
+      "Po oslavě se příležitost sama přesune mezi Proběhlé. U nekoupených dárků vybereš, jestli je dát do nápadů, nebo zahodit.",
+      "14 a 3 dny předem ti přijde připomínka, když ještě nemáš všechno koupené (se zapnutým zvonečkem).",
+    ],
+  },
   {
     id: '2026-12-28-hotove-projekty',
     date: '2026-12-28',

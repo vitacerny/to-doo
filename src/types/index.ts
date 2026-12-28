@@ -208,6 +208,26 @@ export interface ChristmasGift {
   status: GiftStatus;       // Nápad, Koupit, Koupeno, Zabaleno
   link?: string;            // Odkaz na e-shop
   notes?: string;           // Poznámka / velikost / barva
+  // Ke které příležitosti dárek patří (viz services/giftOccasions.ts):
+  // '' = nápad bez termínu, chybí = starší dárek z doby jen vánočního seznamu (Vánoce 2026)
+  occasionId?: string;
+  occasionYear?: number;    // ročník opakované příležitosti; 0 = jednorázová
+  createdAt: string;
+}
+
+export type GiftOccasionType = 'birthday' | 'nameday' | 'christmas' | 'other';
+
+// Příležitost k dárkům (kolekce gift_occasions, vidí ji jen vlastník). Vánoce má každý automaticky (nejsou v databázi).
+export interface GiftOccasion {
+  id: string;
+  userId: string;
+  type: GiftOccasionType;
+  person: string;           // koho se týká (u 'other' může být prázdné)
+  title?: string;           // název u 'other' (svatba, výročí…)
+  monthDay?: string;        // MM-DD: opakuje se každý rok (narozeniny, svátek)
+  date?: string;            // YYYY-MM-DD: jednorázová
+  celebrations?: Record<string, string>; // den oslavy podle ročníku ('0' u jednorázové)
+  deleted?: boolean;        // smazaná, ale zůstává kvůli proběhlým dárkům
   createdAt: string;
 }
 

@@ -239,6 +239,7 @@ export const createChristmasGift = async (gift: Omit<ChristmasGift, 'id' | 'crea
     price: gift.price,
     link: gift.link,
     notes: gift.notes,
+    ...(gift.occasionId !== undefined ? { occasionId: gift.occasionId, occasionYear: gift.occasionYear ?? 0 } : {}),
     createdAt: now
   };
 
@@ -260,8 +261,10 @@ export const createChristmasGift = async (gift: Omit<ChristmasGift, 'id' | 'crea
     if (gift.price !== undefined) payload.price = gift.price;
     if (gift.link !== undefined) payload.link = gift.link;
     if (gift.notes !== undefined) payload.notes = gift.notes;
-    
-    await addDoc(collection(db, 'christmas_gifts'), payload);
+    if (gift.occasionId !== undefined) { payload.occasionId = gift.occasionId; payload.occasionYear = gift.occasionYear ?? 0; }
+
+    // stejné id jako v místní kopii – jinak by hned následná úprava dárku nenašla záznam v databázi
+    await setDoc(doc(db, 'christmas_gifts', giftId), payload);
   } catch (err) {
     console.warn("Firestore sync not available, saved locally:", err);
   }

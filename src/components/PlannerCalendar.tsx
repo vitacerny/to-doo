@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility, TutoringHolidayMode, TUTORING_PLACE_LABEL } from '../types';
+import { CalendarEvent, EventCategory, Task, Project, TutoringDetails, TutoringType, TutoringPlace, TutoringGoal, TutoringStatus, PendingCompensation, EventVisibility, GiftOccasion, TutoringHolidayMode, TUTORING_PLACE_LABEL } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   createCalendarEvent, 
@@ -65,6 +65,7 @@ import { OPEN_TUTORING_CANCEL_EVENT, TUTORING_CANCEL_CLOSED_EVENT } from './Libr
 import { sendEventNotices } from '../services/familyNoticeService';
 import { activeEditors, canEditEvent } from '../services/eventAccess';
 import { deleteSharedEvents, updateSharedEvent } from '../services/sharedEventService';
+import { occasionLabels } from '../services/giftOccasions';
 import { blockOf, dayHolidayLabels } from '../data/schoolHolidays';
 import { useHolidays } from '../data/useHolidays';
 import { getLibraryHours, libraryConflict, libraryIntervalsFor, loadLibraryHours, minToTime, subscribeLibraryHours } from '../services/libraryHoursService';
@@ -75,6 +76,7 @@ interface PlannerProps {
   projects: Project[];
   onOpenTask?: (task: Task, project: Project) => void;
   familyEvents?: CalendarEvent[]; // události ostatních členů rodiny (jen ke čtení)
+  giftOccasions?: GiftOccasion[]; // narozeniny, svátky… ze záložky Dárky (vidí je jen vlastník)
 }
 
 type ViewMode = 'month' | 'week' | 'day';
@@ -207,7 +209,7 @@ export const getNextAllowedTutoringStatuses = (currentStatus: TutoringStatus, ty
   }
 };
 
-export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects, familyEvents = [] }) => {
+export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, projects, familyEvents = [], giftOccasions = [] }) => {
   const { currentUser, userProfile, usersList, updateMyProfile } = useAuth();
   // Prázdniny a státní svátky (včetně jarních prázdnin rodiny)
   const { periods: holidayPeriods, blocks: holidayBlocks } = useHolidays();
@@ -215,6 +217,7 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
   const libraryHours = React.useSyncExternalStore(subscribeLibraryHours, getLibraryHours);
   useEffect(() => { loadLibraryHours().catch(() => {}); }, []);
   const holidayLabelsOf = (dateStr: string) => dayHolidayLabels(dateStr, holidayPeriods);
+  const giftLabelsOf = (dateStr: string) => occasionLabels(giftOccasions, dateStr);
   // Rozvrh 8.A a změny z Bakalářů patří jen k osobnímu účtu; rodinný účet záložku Škola nemá
   const hasSchool = userProfile?.accountType !== 'family';
   // Rozvrh je k dispozici: původní účet (8.A), nebo už načtený rozvrh zvolené třídy
@@ -2082,6 +2085,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       {holidayLabels[0].label}
                     </div>
                   )}
+                  {giftLabelsOf(dateStr).map(l => (
+                    <div key={l} title={l} className="truncate text-[9px] sm:text-[10px] font-bold mb-1 text-rose-700">{l}</div>
+                  ))}
 
                   {/* Events list */}
                   <div className="flex-1 space-y-1 overflow-hidden">
@@ -2180,6 +2186,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                     {holidayLabelsOf(dateStr).length > 0 && (
                       <span className="ml-2 normal-case tracking-normal font-bold text-[11px] text-amber-700">{holidayLabelsOf(dateStr).map(h => h.label).join(' · ')}</span>
                     )}
+                    {giftLabelsOf(dateStr).map(l => (
+                      <span key={l} className="ml-2 normal-case tracking-normal font-bold text-[11px] text-rose-700">{l}</span>
+                    ))}
                   </div>
                   <button
                     onClick={() => handleOpenNewModal(dateStr)}
@@ -2274,6 +2283,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                       {holidayLabelsOf(format(d, 'yyyy-MM-dd'))[0].label}
                     </span>
                   )}
+                  {giftLabelsOf(format(d, 'yyyy-MM-dd')).map(l => (
+                    <span key={l} title={l} className="mt-0.5 px-1 max-w-full truncate normal-case tracking-normal text-[10px] font-bold text-rose-700">{l}</span>
+                  ))}
                 </div>
               );
             })}
@@ -2411,6 +2423,9 @@ export const PlannerCalendar: React.FC<PlannerProps> = ({ events, projectTasks, 
                   🌴 {holidayLabelsOf(selectedDayFormatted).map(h => h.label).join(' · ')}
                 </p>
               )}
+              {giftLabelsOf(selectedDayFormatted).map(l => (
+                <p key={l} className="mt-1 mr-1.5 inline-flex items-center text-xs font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">{l}</p>
+              ))}
             </div>
 
             <button

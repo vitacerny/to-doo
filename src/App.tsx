@@ -3,7 +3,10 @@ import { useAuth } from './context/AuthContext';
 import { AuthModal } from './components/AuthModal';
 import { Dashboard } from './components/Dashboard';
 import { ProjectDetail } from './components/ProjectDetail';
-import { ChristmasGifts } from './components/ChristmasGifts';
+import { Gifts } from './components/Gifts';
+import { subscribeGiftOccasions } from './services/giftOccasionService';
+import { groupGifts } from './services/giftOccasions';
+import { todayIso } from './data/schoolHolidays';
 import { FamilyCookies } from './components/FamilyCookies';
 import { subscribeFamilyCookies } from './services/familyCookieService';
 import { currentCookieSeason, cookieSeasonOf } from './data/cookieSeason';
@@ -19,7 +22,7 @@ import { FamilyPanel } from './components/FamilyPanel';
 import { subscribeFamily, hasSummaries, hasCookies } from './services/familyService';
 import { subscribeFamilyCalendar, syncFamilyCalendar, familyDocToEvent, FamilyCalendarDoc } from './services/familyCalendarService';
 import { Family } from './types';
-import { Project, Section, Task, ChristmasGift, CalendarEvent, FamilyCookie } from './types';
+import { Project, Section, Task, ChristmasGift, CalendarEvent, FamilyCookie, GiftOccasion } from './types';
 import { 
   subscribeProjects, 
   subscribeSections, 
@@ -57,6 +60,7 @@ export const App: React.FC = () => {
     // odkaz z oznámení (?view=souhrny) otevře rovnou Kalendář -> Souhrny
     // (?view=rodina) záložku Rodina – odpovědi na zpětnou vazbu
     ['souhrny', 'kalendar'].includes(new URLSearchParams(window.location.search).get('view') || '') ? 'planner'
+      : new URLSearchParams(window.location.search).get('view') === 'darky' ? 'christmas'
       : new URLSearchParams(window.location.search).get('view') === 'rodina' ? 'family' : 'projects'
   );
   const [projects, setProjects] = useState<Project[]>([]);
@@ -137,6 +141,20 @@ export const App: React.FC = () => {
     });
     return () => unsub();
   }, [currentUser]);
+
+  // Příležitosti k dárkům (narozeniny, svátky…); null = ještě se načítají
+  const [giftOccasions, setGiftOccasions] = useState<GiftOccasion[] | null>(null);
+  useEffect(() => {
+    setGiftOccasions(null);
+    if (!currentUser || !hasGifts) return;
+    return subscribeGiftOccasions(currentUser.uid, setGiftOccasions);
+  }, [currentUser, hasGifts]);
+  // Číslo u záložky: dárky k příležitostem, které teprve budou
+  const upcomingGiftCount = useMemo(
+    () => (currentUser && giftOccasions
+      ? groupGifts(giftOccasions, christmasGifts, currentUser.uid, todayIso()).upcoming.reduce((n, u) => n + u.gifts.length, 0) : 0),
+    [giftOccasions, christmasGifts, currentUser]
+  );
 
   // Cukroví rodiny (jen když má člověk záložku – pravidla jinak čtení nepustí)
   useEffect(() => {
@@ -334,11 +352,10 @@ export const App: React.FC = () => {
                 }`}
               >
                 <Gift className="w-3.5 h-3.5 text-rose-500" />
-                <span className="hidden sm:inline">Vánoční dárky</span>
-                <span className="sm:hidden">Dárky</span>
-                {christmasGifts.length > 0 && (
+                <span>Dárky</span>
+                {upcomingGiftCount > 0 && (
                   <span className="ml-0.5 px-1.5 py-0.2 bg-rose-100 text-rose-700 text-[10px] rounded-full font-bold">
-                    {christmasGifts.length}
+                    {upcomingGiftCount}
                   </span>
                 )}
               </button>
@@ -462,13 +479,14 @@ export const App: React.FC = () => {
         {currentModule === 'family' && isFamily ? (
           <FamilyPanel />
         ) : currentModule === 'christmas' && hasGifts ? (
-          <ChristmasGifts gifts={christmasGifts} />
+          <Gifts gifts={christmasGifts} occasions={giftOccasions} />
         ) : currentModule === 'cookies' && showCookies ? (
           <FamilyCookies cookies={familyCookies.filter(c => cookieSeasonOf(c) === cookieSeason)} />
         ) : currentModule === 'planner' ? (
           <PlannerCalendar
             events={calendarEvents}
             familyEvents={familyEvents}
+            giftOccasions={hasGifts ? giftOccasions || [] : []}
             projectTasks={allProjectTasks}
             projects={projects}
           />
@@ -501,7 +519,7 @@ export const App: React.FC = () => {
         onOpenPlanner={() => { setCurrentModule('planner'); setTimeout(() => window.dispatchEvent(new CustomEvent(PLANNER_SUBTAB_EVENT, { detail: 'planner' })), 50); }}
         onOpenProject={(id) => { setCurrentModule('projects'); setSelectedProject(projects.find(p => p.id === id) || null); }}
       />
-      <MemberIntro hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} onBusyChange={setIntroBusy} />
+      <MemberIntro familyLoaded={!!family} hasGifts={hasGifts} hasCookies={showCookies} hasSummaries={hasSummaries(userProfile, family)} familyName={family?.name} onGoTo={setCurrentModule} onBusyChange={setIntroBusy} />
       <FeedbackUpdates blocked={introBusy} onOpenFamily={() => setCurrentModule('family')} />
 
       <footer className="text-center text-[10px] text-slate-400 py-3">

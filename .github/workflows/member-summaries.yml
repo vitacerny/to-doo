@@ -68,6 +68,14 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: node library-closures.mjs || echo "Kontrola knihovny skončila s chybou."
 
+      # Dárky: připomínka 14 a 3 dny před oslavou, když ještě není všechno koupené
+      - name: Připomínky dárků
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: node gift-reminders.mjs || echo "Připomínky dárků skončily s chybou."
+
       - name: Souhrny členů
         working-directory: scripts
         env:

@@ -286,6 +286,14 @@ service cloud.firestore {
       allow delete: if personalDelete();
     }
 
+    // Příležitosti k dárkům (narozeniny, svátky…) – soukromé stejně jako dárky
+    match /gift_occasions/{id} {
+      allow read: if personalRead();
+      allow create: if personalCreate();
+      allow update: if personalUpdate();
+      allow delete: if personalDelete();
+    }
+
     match /christmas_gifts/{id} {
       allow read: if personalRead();
       allow create: if personalCreate();

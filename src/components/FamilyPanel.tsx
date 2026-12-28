@@ -365,7 +365,7 @@ const MemberRow: React.FC<{
         {onToggleGifts && (
           <label
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold cursor-pointer select-none transition ${gifts ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300'}`}
-            title="Záložka Vánoční dárky"
+            title="Záložka Dárky"
           >
             <input type="checkbox" className="accent-indigo-600" checked={gifts} onChange={e => onToggleGifts(e.target.checked)} />
             <Gift className="w-3.5 h-3.5 text-rose-500" /> Dárky
@@ -467,7 +467,7 @@ const AddMemberForm: React.FC<{ familyId: string }> = ({ familyId }) => {
       </div>
       <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
         <input type="checkbox" checked={giftsEnabled} onChange={e => setGiftsEnabled(e.target.checked)} />
-        <Gift className="w-4 h-4 text-rose-500" /> Může používat záložku Vánoční dárky
+        <Gift className="w-4 h-4 text-rose-500" /> Může používat záložku Dárky
       </label>
       <p className="text-xs text-slate-500">Heslo uvidíte v seznamu členů. Člen si ho sám změnit nemůže, když ho zapomene, zeptá se vás.</p>
       <div className="flex justify-end">
